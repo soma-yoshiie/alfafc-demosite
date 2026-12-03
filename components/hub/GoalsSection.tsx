@@ -5,8 +5,8 @@ import GoalBoard from "../goals/GoalBoard";
 import type { HubSectionProps } from "./common";
 
 /**
- * セクション「目標」（specs/goals.md §5）：GoalBoard を置くだけ。選手は自分の目標（はしご。上の鉛筆で一覧）、
- * スタッフは名簿の個人ページで、白いカードの詰めたはしご（読むだけ）。
+ * セクション「目標」（specs/goals.md §5）：GoalBoard を置くだけ。選手は自分の目標（入れ子の枠。上の鉛筆で一覧）、
+ * スタッフは名簿の個人ページで、白いカードの詰めた入れ子の枠（読むだけ）。
  */
 export default function GoalsSection({ p, viewer, go }: HubSectionProps) {
   return (

@@ -4,8 +4,8 @@ import React, { useRef, useState } from "react";
 import { HubEditBtn } from "../hub/common";
 import { IconChevronLeft, IconEdit } from "../icons";
 import type { GoalScreen } from "../GoalsProvider";
-import GoalLadder from "./GoalLadder";
-import GoalStairs from "./GoalStairs";
+import GoalNest from "./GoalNest";
+import GoalData from "./GoalData";
 import GoalList from "./GoalList";
 import GoalEditSheet from "./GoalEditSheet";
 import type { GoalEditTarget } from "./GoalEditSheet";
@@ -19,12 +19,12 @@ import { fmtWeekRange, isBlank, setupEntryLabel, setupUnfinished } from "@/lib/g
 import type { LadderRow } from "@/lib/goals";
 
 /**
- * 目標の画面の中身（specs/goals.md §2）。置き場は 2 つ：プロフィールの区画「目標」（mode="section"。hub/GoalsSection）と、
+ * 目標の画面の中身（specs/goals.md §2。最初の画面の形は specs/goals-nest.md：夢の面 → 入れ子の枠 → 数字の区画）。置き場は 2 つ：プロフィールの区画「目標」（mode="section"。hub/GoalsSection）と、
  * どの画面からでも開ける重ね表示（mode="overlay"。GoalOverlay）。
  *
  * 画面の中の行き先は 5 つ（screen で切り替える。戻るで ladder へ）：
- *   ladder（はしご／階段。最初の画面）・list（一覧）・review（週と月の見直し）・weeklog（今週のノート）・setup（はじめての設定）。
- * 直すシート（GoalEditSheet）は選手だけ。スタッフは読むだけで、はしごの下の入力 1 行からひとことを送る。
+ *   ladder（入れ子の枠。最初の画面）・list（一覧）・review（週と月の見直し）・weeklog（今週のノート）・setup（はじめての設定）。
+ * 直すシート（GoalEditSheet）は選手だけ。スタッフは読むだけで、枠の下の入力 1 行からひとことを送る。
  */
 
 export type GoalBoardScreen = "ladder" | "list" | "review" | "weeklog" | "setup";
@@ -54,7 +54,7 @@ export default function GoalBoard({
   initialScreen,
 }: GoalBoardProps) {
   const d = useGoalData(playerId);
-  const { board, goals, pg, profile, rows } = d;
+  const { board, pg, profile, rows } = d;
   const [screen, setScreen] = useState<GoalBoardScreen>(
     initialScreen === "setup" ? "setup" : initialScreen === "review-week" || initialScreen === "review-month" ? "review" : "ladder"
   );
@@ -67,7 +67,6 @@ export default function GoalBoard({
   const overlay = mode === "overlay";
   const first = screen === "ladder";
   const blank = isBlank(pg, profile);
-  const view = staff ? "ladder" : pg.view ?? "ladder";
 
   // 今週のノートで過去の週を開いているときは、その週の名前で出す（帯 GoalBand と同じ書き分け）
   const logTitle =
@@ -109,6 +108,10 @@ export default function GoalBoard({
     setLogMon(d.monday);
     setScreen("weeklog");
   };
+  const pickWeek = (monday: string) => {
+    setLogMon(monday);
+    setScreen("weeklog");
+  };
   const openNote = (id: string) => {
     board.setNoteIntent({ noteId: id });
     board.setScreen("notebook");
@@ -142,26 +145,6 @@ export default function GoalBoard({
         </div>
       )}
       <div className="gb-body">
-        {!staff && first && !blank && (
-          <div className="gs-switch" role="group" aria-label="見せ方">
-            {(
-              [
-                ["ladder", "はしご"],
-                ["stairs", "階段"],
-              ] as const
-            ).map(([v, l]) => (
-              <button
-                key={v}
-                type="button"
-                className={`mseg-item${view === v ? " on" : ""}`}
-                aria-pressed={view === v}
-                onClick={() => goals.setView(playerId, v)}
-              >
-                {l}
-              </button>
-            ))}
-          </div>
-        )}
         {unfinished && (
           <button type="button" className="gl-add gb-resume" onClick={() => setScreen("setup")}>
             {setupEntryLabel(pg)} ›
@@ -183,23 +166,26 @@ export default function GoalBoard({
     if (staff) {
       return (
         <>
-          <GoalLadder playerId={playerId} compact onSelect={selectRow} selectedKey={staffTarget()?.key} onGrades={onGrades} />
+          <GoalNest playerId={playerId} compact onSelect={selectRow} selectedKey={staffTarget()?.key} onGrades={onGrades} />
           <StaffInput playerId={playerId} target={staffTarget()} onCareer={onCareer} />
+          <GoalData playerId={playerId} />
         </>
       );
     }
-    if (view === "stairs" && !blank)
-      return <GoalStairs playerId={playerId} onSelect={selectRow} onAdd={addGoal} onReview={review} onWeekLog={weekLog} />;
     return (
-      <GoalLadder
-        playerId={playerId}
-        onSelect={selectRow}
-        onAdd={addGoal}
-        onReview={review}
-        onSetup={() => setScreen("setup")}
-        onWeekLog={weekLog}
-        onGrades={onGrades}
-      />
+      <>
+        <GoalNest
+          playerId={playerId}
+          onSelect={selectRow}
+          onAdd={addGoal}
+          onReview={review}
+          onSetup={() => setScreen("setup")}
+          onWeekLog={weekLog}
+          onGrades={onGrades}
+          onPickWeek={pickWeek}
+        />
+        {!blank && <GoalData playerId={playerId} />}
+      </>
     );
   }
 
@@ -233,7 +219,7 @@ function StaffInput({
     }
   };
   return (
-    <div className="gstaff">
+    <div className="gstaff gn-card">
       {target && (
         <div className="gstaff-form">
           <input

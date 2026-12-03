@@ -5,7 +5,8 @@
  */
 
 import type { Goal, PlayerGoals } from "./goals";
-import { monthEnd, monthOf, schoolYearEnd } from "./goals";
+import { monthEnd, monthOf, prevMonthOf, schoolYearEnd } from "./goals";
+import type { GoalReview } from "./goals";
 import { addDaysStr, localDateStr, weekStart } from "./dates";
 
 export function sampleGoals(): Record<string, PlayerGoals> {
@@ -41,6 +42,42 @@ export function sampleGoals(): Record<string, PlayerGoals> {
       period: prevMon,
       due: addDaysStr(prevMon, 6),
       review: "half",
+    }),
+    // goals-nest §5: 過去の週の目標 7 つ（8 週前〜2 週前）と先月の目標。createdAt・updatedAt はその週の月曜の時刻
+    ...(
+      [
+        [8, "パスを受ける前に声を出す", "done"],
+        [7, "逆サイドを 1 回見る", "half"],
+        [6, "逆サイドを 1 回見る", "done"],
+        [5, "左足のインサイドで止める", "notyet"],
+        [4, "左足のインサイドで止める", "half"],
+        [3, "左足のインサイドで止める", "done"],
+        [2, "逆足でトラップする", "notyet"],
+      ] as [number, string, GoalReview][]
+    ).map(([k, text, review]) => {
+      const m = addDaysStr(mon, -7 * k);
+      const [y, mo, d] = m.split("-").map(Number);
+      const t = new Date(y, mo - 1, d).getTime();
+      return mk({
+        id: `goal_p08_week_m${k}`,
+        level: "week",
+        text,
+        period: m,
+        due: addDaysStr(m, 6),
+        review,
+        createdAt: t,
+        updatedAt: t,
+      });
+    }),
+    mk({
+      id: "goal_p08_month_prev",
+      level: "month",
+      text: "左足のインサイドで止める",
+      period: prevMonthOf(ym),
+      due: monthEnd(prevMonthOf(ym)),
+      review: "half",
+      createdAt: new Date(Number(prevMonthOf(ym).slice(0, 4)), Number(prevMonthOf(ym).slice(5)) - 1, 1).getTime(),
+      updatedAt: new Date(Number(prevMonthOf(ym).slice(0, 4)), Number(prevMonthOf(ym).slice(5)) - 1, 1).getTime(),
     }),
   ];
   return { p08: { playerId: "p08", goals, staffNotes: [], setupDone: true, updatedAt: now } };

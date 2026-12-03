@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useGoalData } from "./useGoalData";
+import { DueField } from "./MonthPicker";
+import type { MonthPreset } from "./MonthPicker";
 import {
   MAX_MID,
   defaultLongDue,
@@ -19,7 +21,7 @@ import {
 import { addDaysStr, weekStart } from "@/lib/dates";
 
 /**
- * はじめての設定（specs/goals.md §3）。目標の画面の中の 4 歩の手順。1 と 4 は必須、2 と 3 は「飛ばす」で先へ進める。
+ * はじめての設定（specs/goals.md §3。見た目は specs/goals-nest.md §4-2）。目標の画面の中の 4 歩の手順。1 と 4 は必須、2 と 3 は「飛ばす」で先へ進める。
  * どの歩にも「あとで書く」：そこまでを保存して閉じる（目標の画面に「続きを書く」が出る）。4 を終えたら setupDone を立てる。
  * 夢は進路の将来の目標（最初から入っていればそれが入る）。
  */
@@ -39,32 +41,6 @@ function ymOf(due: string | undefined, fy: number, fm: number): [number, number]
   return m ? [Number(m[1]), Number(m[2])] : [fy, fm];
 }
 
-function DueSelect({ y, m, onChange }: { y: number; m: number; onChange: (y: number, m: number) => void }) {
-  const ty = new Date().getFullYear();
-  const years: number[] = [];
-  for (let v = ty; v <= ty + 12; v++) years.push(v);
-  if (!years.includes(y)) years.push(y);
-  years.sort((a, b) => a - b);
-  return (
-    <div className="gsetup-due">
-      <select className="st-input" aria-label="期限の年" value={y} onChange={(e) => onChange(Number(e.target.value), m)}>
-        {years.map((v) => (
-          <option key={v} value={v}>
-            {v} 年
-          </option>
-        ))}
-      </select>
-      <select className="st-input" aria-label="期限の月" value={m} onChange={(e) => onChange(y, Number(e.target.value))}>
-        {Array.from({ length: 12 }, (_, i) => i + 1).map((v) => (
-          <option key={v} value={v}>
-            {v} 月
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
 export default function GoalSetup({
   playerId,
   onExit,
@@ -80,6 +56,7 @@ export default function GoalSetup({
   const tm = Number(today.slice(5, 7));
   const ym = monthOf(today);
   const mon = weekStart(today);
+  const dueOf = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
 
   const lg = longGoal(pg);
   const [dream, setDreamT] = useState((profile.career.futureGoal ?? "").trim());
@@ -123,8 +100,6 @@ export default function GoalSetup({
       backRef.current = null;
     };
   }, [backRef, step]);
-
-  const dueOf = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
 
   /** その歩の入力を保存する（空の欄は保存しない） */
   const save = (s: number, finish = false) => {
@@ -178,165 +153,218 @@ export default function GoalSetup({
   const skip = () => setStep((step + 1) as 3 | 4);
 
   const label = longLabelOf(pg, stage);
-  const sofar: { label: string; text: string }[] = [];
-  if (step >= 2 && dream.trim()) sofar.push({ label: "夢", text: dream.trim() });
+
+  // 「ここまで」：書いた段を入れ子の枠の小さい形（頭の行＋文だけ）で出す
+  interface Sofar {
+    cls: string;
+    label: string;
+    text: string;
+    extra: string[];
+  }
+  const frames: Sofar[] = [];
+  const midTexts = mids.filter((d) => d.text.trim()).map((d) => d.text.trim());
   if (step >= 3) {
-    if (longText.trim()) sofar.push({ label, text: longText.trim() });
-    mids.filter((d) => d.text.trim()).forEach((d) => sofar.push({ label: "そのために", text: d.text.trim() }));
+    if (longText.trim()) frames.push({ cls: "lv-long", label: `${label}まで`, text: longText.trim(), extra: midTexts });
+    else if (midTexts.length) frames.push({ cls: "lv-long", label: "そのために", text: midTexts[0], extra: midTexts.slice(1) });
   }
   if (step >= 4) {
-    if (yearText.trim()) sofar.push({ label: "今年", text: yearText.trim() });
-    if (monthText.trim()) sofar.push({ label: "今月", text: monthText.trim() });
+    if (yearText.trim()) frames.push({ cls: "lv-year", label: "今年", text: yearText.trim(), extra: [] });
+    if (monthText.trim()) frames.push({ cls: "lv-month", label: "今月", text: monthText.trim(), extra: [] });
   }
+  const nest = (i: number): React.ReactNode => {
+    const f = frames[i];
+    if (!f) return null;
+    return (
+      <section key={i} className={`gn-f ${f.cls}`} aria-label={f.label}>
+        <div className="gn-h">
+          <span className="gn-pill">{f.label}</span>
+        </div>
+        <div className="gn-t">{f.text}</div>
+        {f.cls === "lv-long" && f.label !== "そのために" && f.extra.length > 0 && <div className="gn-sub">そのために</div>}
+        {f.extra.map((t, k) => (
+          <div key={k} className="gn-t gn-sofar-x">
+            {t}
+          </div>
+        ))}
+        {nest(i + 1)}
+      </section>
+    );
+  };
+  const showDream = step >= 2 && dream.trim();
 
   const examples = (items: string[], onPick: (t: string) => void) => (
     <>
-      <div className="gsetup-exh">例（押すと入ります）</div>
-      {items.map((t) => (
-        <button key={t} type="button" className="gsetup-ex" onClick={() => onPick(t)}>
-          {t}
-        </button>
-      ))}
+      <div className="gn-exh">例（押すと入ります）</div>
+      <div className="gn-exs">
+        {items.map((t) => (
+          <button key={t} type="button" className="gn-ex" onClick={() => onPick(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
     </>
+  );
+
+  const after = (n: number) => {
+    const t = ty * 12 + (tm - 1) + n;
+    return dueOf(Math.floor(t / 12), (t % 12) + 1);
+  };
+  const longPresets: MonthPreset[] = [
+    { label: `卒業（${dy} 年 ${dm} 月）`, value: dueOf(dy, dm) },
+    { label: "1 年後", value: after(12) },
+  ];
+  const midPresets: MonthPreset[] = [
+    { label: "半年後", value: after(6) },
+    { label: "1 年後", value: after(12) },
+  ];
+  const duePick = (y: number, m: number, presets: MonthPreset[], onPick: (y: number, m: number) => void) => (
+    <div className="gn-duebox">
+      <DueField
+        value={dueOf(y, m)}
+        onChange={(v) => onPick(Number(v.slice(0, 4)), Number(v.slice(5, 7)))}
+        presets={presets}
+        minYear={ty}
+        maxYear={ty + 12}
+        today={today}
+      />
+    </div>
   );
 
   const setMid = (i: number, patch: Partial<MidDraft>) => setMids(mids.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
   return (
     <div className="gsetup">
-      <div className="gsetup-prog" aria-label={`${step} / 4`}>
+      <div className="gn-card gn-prog" aria-label={`${step} / 4`}>
         {[1, 2, 3, 4].map((n) => (
-          <span key={n} className={`gsetup-dot${n < step ? " done" : n === step ? " now" : ""}`} />
+          <span key={n} className={`gn-pbar${n < step ? " done" : n === step ? " now" : ""}`} />
         ))}
-        <span className="gsetup-n">{step} / 4</span>
+        <span className="gn-pn">{step} / 4</span>
       </div>
 
-      {sofar.length > 0 && (
-        <>
-          <div className={`gsetup-sofar${sofar.length === 1 ? " one" : ""}`}>
-            {sofar.map((r, i) => (
-              <div key={i} className="gsetup-srow">
-                <span className="gsetup-slab">{r.label}</span>
-                <span className="gsetup-stx">{r.text}</span>
+      {(showDream || frames.length > 0) && (
+        <div className="gn-sofar">
+          {showDream && (
+            <div className="gn-dream sm">
+              <div className="gn-dk">夢</div>
+              <div className="gn-dt">{dream.trim()}</div>
+            </div>
+          )}
+          {nest(0)}
+        </div>
+      )}
+
+      <div className={`gn-card gn-q${step === 1 ? " dream" : ""}`}>
+        {step === 1 && (
+          <>
+            <h3 className="gn-qh">いちばん大きな夢は？</h3>
+            <p className="gn-qs">期限は要りません。大きく書いてください</p>
+            <textarea
+              className="gn-qin"
+              aria-label="夢"
+              rows={3}
+              value={dream}
+              onChange={(e) => setDreamT(e.target.value)}
+            />
+            {examples(DREAM_EX, setDreamT)}
+          </>
+        )}
+
+        {step === 2 && (
+          <>
+            <h3 className="gn-qh">そのために、いつまでに何を？</h3>
+            <textarea
+              className="gn-qin"
+              aria-label={`${label}の目標`}
+              rows={2}
+              value={longText}
+              onChange={(e) => setLongText(e.target.value)}
+            />
+            <div className="gn-qdue">{duePick(ly, lm, longPresets, (y, m) => (setLy(y), setLm(m)))}</div>
+            {examples(LONG_EX, setLongText)}
+            {mids.map((d, i) => (
+              <div key={i} className="gn-qmid">
+                <div className="gn-ql">そのために</div>
+                <textarea
+                  className="gn-qin"
+                  aria-label={`そのために ${i + 1}`}
+                  rows={2}
+                  value={d.text}
+                  onChange={(e) => setMid(i, { text: e.target.value })}
+                />
+                <div className="gn-qdue">{duePick(d.y, d.m, midPresets, (y, m) => setMid(i, { y, m }))}</div>
               </div>
             ))}
-          </div>
-          <div className="gsetup-link" aria-hidden="true" />
-        </>
-      )}
+            {mids.length < MAX_MID && (
+              <button
+                type="button"
+                className="gn-addstep"
+                // id は足した時点で決める（同じ歩を 2 回保存しても、同じ段が 2 つできないように）
+                onClick={() => setMids([...mids, { id: newGoalId(), text: "", y: ty + 1, m: tm }])}
+              >
+                ＋ さらにそのために（段を足す）
+              </button>
+            )}
+          </>
+        )}
 
-      {step === 1 && (
-        <>
-          <h3 className="gsetup-q">いちばん大きな夢は？</h3>
-          <p className="gsetup-sub">期限は要りません。大きく書いてください</p>
-          <textarea
-            className="st-input gsetup-area"
-            aria-label="夢"
-            rows={3}
-            value={dream}
-            onChange={(e) => setDreamT(e.target.value)}
-          />
-          {examples(DREAM_EX, setDreamT)}
-        </>
-      )}
+        {step === 3 && (
+          <>
+            <h3 className="gn-qh">今年と今月にやることは？</h3>
+            <div className="gn-ql first">今年のうちに（任意）</div>
+            <input
+              className="gn-qin one"
+              aria-label="今年のうちに"
+              value={yearText}
+              onChange={(e) => setYearText(e.target.value)}
+            />
+            <div className="gn-ql">今月やること</div>
+            <p className="gn-qs tight">〜する、の形で書く</p>
+            <textarea
+              className="gn-qin"
+              aria-label="今月やること"
+              rows={2}
+              value={monthText}
+              placeholder="例）受ける前に首を振る"
+              onChange={(e) => setMonthText(e.target.value)}
+            />
+          </>
+        )}
 
-      {step === 2 && (
-        <>
-          <h3 className="gsetup-q">そのために、いつまでに何を？</h3>
-          <textarea
-            className="st-input gsetup-area"
-            aria-label={`${label}の目標`}
-            rows={2}
-            value={longText}
-            onChange={(e) => setLongText(e.target.value)}
-          />
-          <div className="gsetup-lab">期限</div>
-          <DueSelect y={ly} m={lm} onChange={(y, m) => (setLy(y), setLm(m))} />
-          {examples(LONG_EX, setLongText)}
-          {mids.map((d, i) => (
-            <div key={i} className="gsetup-mid">
-              <div className="gsetup-lab">そのために</div>
-              <textarea
-                className="st-input gsetup-area"
-                aria-label={`そのために ${i + 1}`}
-                rows={2}
-                value={d.text}
-                onChange={(e) => setMid(i, { text: e.target.value })}
-              />
-              <div className="gsetup-lab">期限</div>
-              <DueSelect y={d.y} m={d.m} onChange={(y, m) => setMid(i, { y, m })} />
-            </div>
-          ))}
-          {mids.length < MAX_MID && (
-            <button
-              type="button"
-              className="gsetup-addstep"
-              // id は足した時点で決める（同じ歩を 2 回保存しても、同じ段が 2 つできないように）
-              onClick={() => setMids([...mids, { id: newGoalId(), text: "", y: ty + 1, m: tm }])}
-            >
-              ＋ さらにそのために（段を足す）
+        {step === 4 && (
+          <>
+            <h3 className="gn-qh">今週やることは？</h3>
+            <p className="gn-qs">〜する、の形で書く</p>
+            <textarea
+              className="gn-qin"
+              aria-label="今週やること"
+              rows={2}
+              value={weekText}
+              placeholder="例）受ける前に首を振る"
+              onChange={(e) => setWeekText(e.target.value)}
+            />
+            <div className="gn-ql">もし〜なら〜する（任意）</div>
+            <input
+              className="gn-qin one"
+              aria-label="もし〜なら〜する"
+              value={ifThen}
+              onChange={(e) => setIfThen(e.target.value)}
+            />
+          </>
+        )}
+
+        <div className="gn-qbtns">
+          <button type="button" className="st-btn" onClick={next}>
+            {step === 4 ? "決める" : "次へ"}
+          </button>
+          {(step === 2 || step === 3) && (
+            <button type="button" className="st-btn ghost" onClick={skip}>
+              飛ばす
             </button>
           )}
-        </>
-      )}
-
-      {step === 3 && (
-        <>
-          <h3 className="gsetup-q">今年と今月にやることは？</h3>
-          <div className="gsetup-lab">今年のうちに（任意）</div>
-          <input
-            className="st-input"
-            aria-label="今年のうちに"
-            value={yearText}
-            onChange={(e) => setYearText(e.target.value)}
-          />
-          <div className="gsetup-lab">今月やること</div>
-          <p className="gsetup-sub tight">〜する、の形で書く</p>
-          <textarea
-            className="st-input gsetup-area"
-            aria-label="今月やること"
-            rows={2}
-            value={monthText}
-            placeholder="例）受ける前に首を振る"
-            onChange={(e) => setMonthText(e.target.value)}
-          />
-        </>
-      )}
-
-      {step === 4 && (
-        <>
-          <h3 className="gsetup-q">今週やることは？</h3>
-          <p className="gsetup-sub">〜する、の形で書く</p>
-          <textarea
-            className="st-input gsetup-area"
-            aria-label="今週やること"
-            rows={2}
-            value={weekText}
-            placeholder="例）受ける前に首を振る"
-            onChange={(e) => setWeekText(e.target.value)}
-          />
-          <div className="gsetup-lab">もし〜なら〜する（任意）</div>
-          <input
-            className="st-input"
-            aria-label="もし〜なら〜する"
-            value={ifThen}
-            onChange={(e) => setIfThen(e.target.value)}
-          />
-        </>
-      )}
-
-      <div className="gsetup-btns">
-        <button type="button" className="st-btn" onClick={next}>
-          {step === 4 ? "決める" : "次へ"}
-        </button>
-        {(step === 2 || step === 3) && (
-          <button type="button" className="st-btn ghost" onClick={skip}>
-            飛ばす
+          <button type="button" className="gn-later" onClick={later}>
+            あとで書く
           </button>
-        )}
-        <button type="button" className="greview-later" onClick={later}>
-          あとで書く
-        </button>
+        </div>
       </div>
     </div>
   );

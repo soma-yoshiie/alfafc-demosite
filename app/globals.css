@@ -28325,7 +28325,7 @@ body:has(.mhead) .figed-canvas {
   display: inline-block;
 }
 
-/* ===== goals §2-1・§5・§7: 目標の画面の入れ物（.gb 系）とはしご（.gl 系）。基底＝スマホと PC の両方 ===== */
+/* ===== goals §2-1・§5・§7: 目標の画面の入れ物（.gb 系）と入れ子の枠・ホームの目標カードが使う共通の部品（.gl 系の残り）。基底＝スマホと PC の両方 ===== */
 /* 上の帯（戻る・題名・鉛筆）。重ね表示ではいちばん上の帯、プロフィールの区画では 2 つ目以降の画面にだけ出る */
 .gb-head {
   display: flex;
@@ -28398,15 +28398,6 @@ body:has(.mhead) .figed-canvas {
 .gl-row:last-child::before {
   display: none;
 }
-.gl-row.done::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  top: 9px;
-  bottom: 0;
-  width: 2px;
-  background: var(--primary);
-}
 .gl-dot {
   position: absolute;
   left: 0;
@@ -28421,49 +28412,16 @@ body:has(.mhead) .figed-canvas {
   display: grid;
   place-items: center;
 }
-.gl-dot.ghost {
-  visibility: hidden;
-}
 .gl-dot.now {
   border-color: var(--accent);
 }
-.gl-dot.today {
-  width: 10px;
-  height: 10px;
-  left: 4px;
-  top: 4px;
-  border: 0;
-  background: var(--accent);
-}
-.gl-dot.done {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--surface-lowest);
-}
-.gl-dot svg {
-  width: 11px;
-  height: 11px;
-  stroke-width: 3;
-}
 .gl-body {
   min-width: 0;
-}
-.gl-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
 }
 .gl-label {
   font-size: var(--fs-label);
   color: var(--mut);
   line-height: 18px;
-}
-.gl-due {
-  flex: none;
-  font-size: var(--fs-label);
-  color: var(--mut);
-  font-variant-numeric: tabular-nums;
 }
 .gl-text {
   margin-top: 2px;
@@ -28472,33 +28430,6 @@ body:has(.mhead) .figed-canvas {
   line-height: 1.5;
   color: var(--ink);
   overflow-wrap: anywhere;
-}
-.gl-text.dream {
-  margin-top: 6px;
-  font-size: var(--fs-headline);
-  line-height: 1.45;
-}
-.gl-text.gl-grade {
-  margin-top: 0;
-}
-.gl-gradebtn {
-  display: block;
-  width: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.gl-text.withbadge {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 .gl-badge {
   flex: none;
@@ -28514,12 +28445,6 @@ body:has(.mhead) .figed-canvas {
   margin-top: 2px;
   font-size: var(--fs-label);
   color: var(--mut);
-}
-.gl-none {
-  margin-top: 2px;
-  font-size: var(--fs-body);
-  color: var(--mut);
-  line-height: 1.5;
 }
 .gl-note {
   margin-top: 4px;
@@ -28542,70 +28467,6 @@ body:has(.mhead) .figed-canvas {
   color: var(--accent);
   text-align: left;
   cursor: pointer;
-}
-.gl-row.k-addstep {
-  margin-top: -12px;
-  padding-bottom: 0;
-}
-.gl-row.k-addstep::before {
-  top: 0;
-}
-/* 達成した段のすぐ下に「ここに段を足す」の行が来るときも、次の段の丸まで緑の線を通す */
-.gl-row.done + .gl-row.k-addstep::before {
-  left: 8px;
-  width: 2px;
-  background: var(--primary);
-}
-.gl-gradebtn.gl-text {
-  font-family: var(--font-ui);
-  font-weight: 700;
-}
-.gl-hit {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-/* 今週の段：青い 1px 枠の白いカード */
-.gl-week {
-  padding: 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--accent);
-  border-radius: var(--r-lg);
-  min-width: 0;
-}
-.gl-week .gl-meta .gl-label {
-  color: var(--accent);
-  font-weight: 700;
-}
-.gl-week .gl-due {
-  color: var(--mut);
-}
-.gl-week .gl-text {
-  margin-top: 4px;
-  font-size: var(--fs-title);
-}
-.gl-week > .st-btn {
-  margin-top: 12px;
-}
-.gl-wtext {
-  font-size: var(--fs-title);
-  font-weight: 700;
-}
-.gl-week > .gl-wtext:not(.gl-text) {
-  line-height: 1.5;
-}
-.gl-if {
-  margin-top: 2px;
-  font-size: var(--fs-label);
-  color: var(--mut);
-  overflow-wrap: anywhere;
 }
 .gl-days {
   display: grid;
@@ -28643,22 +28504,6 @@ body:has(.mhead) .figed-canvas {
   color: var(--accent);
   font-weight: 700;
 }
-.gl-focus {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--outline);
-}
-.gl-focus-t {
-  font-size: var(--fs-title-s);
-  color: var(--ink);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.gl-more {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
-}
 .gl-link {
   display: inline-flex;
   align-items: center;
@@ -28678,219 +28523,19 @@ body:has(.mhead) .figed-canvas {
   width: 16px;
   height: 16px;
 }
-/* 何も無いとき */
-.gl-empty {
-  padding: 4px 0;
-}
-.gl-empty p {
-  margin: 0 0 12px;
-  font-size: var(--fs-title-s);
-  line-height: 1.6;
-  color: var(--ink);
-}
-.gl-empty.compact {
-  padding: 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-/* スタッフのカードは文だけ（ボタンが無い）ので、文の下の余白を取らない */
-.gl-empty.compact p {
-  margin: 0;
-}
-/* スタッフの名簿：白いカードの中の詰めたはしご（読むだけ） */
-.gl.compact {
-  padding: 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-.gl.compact .gl-row {
-  padding-bottom: 12px;
-  padding-left: 30px;
-}
-.gl.compact .gl-row:last-child {
-  padding-bottom: 0;
-}
-.gl.compact .gl-dot {
-  width: 16px;
-  height: 16px;
-  background: var(--surface-lowest);
-}
-.gl.compact .gl-row::before {
-  left: 8px;
-  top: 8px;
-}
-.gl.compact .gl-row.done::after {
-  left: 7px;
-  top: 8px;
-}
-.gl.compact .gl-dot.today {
-  width: 16px;
-  height: 16px;
-  left: 0;
-  top: 0;
-  border: 2px solid var(--accent);
-  background: var(--surface-lowest);
-}
-.gl.compact .gl-text {
-  margin-top: 0;
-  font-weight: 400;
-  line-height: 1.5;
-}
-.gl.compact .gl-row.k-week .gl-text {
-  font-weight: 700;
-}
-/* 詰めたはしごの今週の文は、ほかの段と同じ大きさで太さだけ変える（図 gs_staff.png） */
-.gl.compact .gl-wtext {
-  font-size: var(--fs-title-s);
-}
-.gl.compact .gl-text.dream {
-  margin-top: 0;
-  font-size: var(--fs-title-s);
-}
-.gl.compact .gl-label {
-  line-height: 18px;
-}
-.gl.compact .gl-days {
-  margin-top: 8px;
-}
-/* スタッフのひとこと：送り先を選べるときは、選んだ段の丸だけが青の輪（今日の丸も灰の輪） */
-.gl.pick .gl-dot.today {
-  border-color: var(--outline-strong);
-}
-/* 区画の中（PC では幅が広い）：段の文と期限、入力欄とボタンが離れすぎないよう、中身の幅を抑える（はしご・階段・一覧・見直し・今週のノート・設定に共通） */
+/* 区画の中（PC では幅が広い）：段の文と期限、入力欄とボタンが離れすぎないよう、中身の幅を抑える（入れ子の枠・一覧・見直し・今週のノート・設定に共通） */
 .gb-section .gb-body {
   max-width: 600px;
 }
-/* 今日の期限の全角の閉じ括弧の右の空きを詰めて、期限の右端をそろえる */
-.gl-row.k-today .gl-due,
-.gs-step.today .gl-due {
-  margin-right: -6px;
-}
-
-/* ===== goals §2-2〜2-5・§3・§5・§7: 階段（.gs 系）・切り替え・一覧（.glist 系）・見直し（.greview 系）・今週のノート（.gweek 系）・はじめての設定（.gsetup 系）・スタッフの入力（.gstaff 系）。基底＝スマホと PC の両方 ===== */
-/* はしご｜階段の切り替え（選手の画面だけ。上の帯のすぐ下・右寄せ） */
-.gs-switch {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0 0 12px;
-}
+/* ===== goals §2-2〜2-5・§3・§5: 途中の入口（.gb-resume）・一覧（.glist 系）・見直し（.greview 系）・今週のノート（.gweek 系）・はじめての設定（.gsetup 系）・スタッフの入力（.gstaff 系）。基底 ===== */
 .gb-resume {
-  margin-bottom: 8px;
-}
-
-/* 階段：紺の夢のカード（グラデーションの例外はここだけ。ホームのヒーローと同じ値）と、12px ずつ左へずれる白いカード */
-.gs {
-  min-width: 0;
-}
-.gs-dream {
-  display: block;
-  width: 100%;
   box-sizing: border-box;
-  margin: 0;
-  padding: 16px;
-  border: 0;
-  border-radius: var(--r-lg);
-  background: linear-gradient(135deg, #0b1f4d 0%, var(--accent-strong) 100%);
-  color: var(--surface-lowest);
-  font-family: var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-.gs-dream .gl-label {
-  color: var(--surface-lowest);
-  opacity: 0.75;
-}
-.gs-dreamt {
-  margin: 8px 0;
-  font-size: var(--fs-headline);
-  font-weight: 700;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.gs-dreamadd {
-  display: block;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-ui);
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  color: var(--surface-lowest);
-  cursor: pointer;
-}
-.gs-remain {
-  font-size: var(--fs-label);
-  opacity: 0.75;
-}
-.gs-link {
-  width: 12px;
-  height: 14px;
-  box-sizing: border-box;
-  border-top: 1px solid var(--mut);
-  border-left: 1px solid var(--mut);
-}
-.gs-step {
-  box-sizing: border-box;
-  padding: 12px 16px;
-  background: var(--surface-lowest);
+  min-height: 52px;
+  padding: 0 16px;
+  margin-bottom: 12px;
   border: 1px solid var(--outline);
   border-radius: var(--r-lg);
-  min-width: 0;
-}
-.gs-step.week {
-  padding: 16px;
-  border-color: var(--accent);
-}
-.gs-step.empty {
-  padding: 0 16px;
-}
-.gs-step.today {
-  padding: 12px 16px;
-}
-.gs-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.gs-weeklab {
-  color: var(--accent);
-  font-weight: 700;
-}
-.gs-text {
-  margin-top: 2px;
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  line-height: 1.5;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.gs-step.week .gs-text {
-  font-size: var(--fs-title);
-}
-.gs-text.sm {
-  font-weight: 400;
-}
-.gs-text.withbadge {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.gs-btn {
-  margin-top: 12px;
-}
-.gs-addstep {
-  margin-top: 8px;
-}
-.gs-step.empty .gs-text {
-  margin-top: 0;
-  padding-bottom: 12px;
+  background: var(--surface-lowest);
 }
 
 /* 一覧：設定のグループ化リストと同じ形の行を白いカード 1 枚に */
@@ -28964,106 +28609,15 @@ body:has(.mhead) .figed-canvas {
   color: var(--mut);
 }
 .glist-adds {
-  margin-top: 8px;
+  padding: 4px 16px 8px;
 }
 
 /* 週と月の見直し */
 .greview {
   min-width: 0;
 }
-.greview-card {
-  margin-bottom: 12px;
-  padding: 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-.greview-h {
-  font-size: var(--fs-label);
-  font-weight: 700;
-  color: var(--mut);
-}
-.greview-t {
-  margin: 4px 0 12px;
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.greview-btns {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-.greview-btns button {
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline-strong);
-  border-radius: var(--r-md);
-  font-family: var(--font-ui);
-  font-size: var(--fs-body);
-  font-weight: 700;
-  color: var(--mut);
-  cursor: pointer;
-}
-.greview-btns button.on {
-  border: 2px solid var(--accent);
-  color: var(--accent);
-}
-.greview-hint {
-  margin-top: 8px;
-  font-size: var(--fs-label);
-  color: var(--mut);
-}
-.greview-month {
-  margin: 0 4px 12px;
-  font-size: var(--fs-label);
-  color: var(--mut);
-  overflow-wrap: anywhere;
-}
-.greview-card .phubseg {
-  margin-top: 8px;
-}
-.greview-input {
-  margin-top: 12px;
-  resize: none;
-}
-.greview-lab {
-  display: block;
-  margin: 12px 0 6px;
-  font-size: var(--fs-label);
-  font-weight: 700;
-  color: var(--mut);
-}
-/* 「決める」は全幅（PC の .st-btn は幅が中身に合うので、ここで全幅に戻す） */
-.greview > .st-btn {
-  width: 100%;
-  margin-top: 12px;
-}
-.greview-later {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-ui);
-  font-size: var(--fs-body);
-  font-weight: 700;
-  color: var(--mut);
-  text-align: center;
-  cursor: pointer;
-}
-
-/* 今週のノート */
-.gweek {
-  min-width: 0;
-}
 .gweek-month {
-  margin: 0 4px 8px;
+  margin: 0 0 8px;
   font-size: var(--fs-label);
   color: var(--mut);
   overflow-wrap: anywhere;
@@ -29099,12 +28653,14 @@ body:has(.mhead) .figed-canvas {
   margin-top: 12px;
 }
 .gweek-h {
-  margin: 24px 4px 8px;
+  margin: 0;
+  padding: 16px 16px 4px;
   font-size: var(--fs-label);
   font-weight: 700;
   color: var(--mut);
 }
 .gweek-list {
+  margin-top: 12px;
   overflow: hidden;
   background: var(--surface-lowest);
   border: 1px solid var(--outline);
@@ -29160,14 +28716,15 @@ body:has(.mhead) .figed-canvas {
 .gweek-none {
   font-size: var(--fs-body);
   color: var(--mut);
-  margin: 0 4px;
+  margin: 0;
+  padding: 4px 16px 16px;
 }
 .gweek-staff {
-  margin-bottom: 8px;
   padding: 12px 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
+  border-top: 1px solid var(--outline);
+}
+.gweek-staff:first-of-type {
+  border-top: 0;
 }
 .gweek-stafft {
   font-size: var(--fs-title-s);
@@ -29183,150 +28740,6 @@ body:has(.mhead) .figed-canvas {
 /* はじめての設定 */
 .gsetup {
   min-width: 0;
-}
-.gsetup-prog {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.gsetup-dot {
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--outline-strong);
-  border-radius: 999px;
-  background: var(--surface-lowest);
-}
-.gsetup-dot.done {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.gsetup-dot.now {
-  border-color: var(--accent);
-}
-.gsetup-n {
-  margin-left: 4px;
-  font-size: var(--fs-body);
-  color: var(--mut);
-  font-variant-numeric: tabular-nums;
-}
-.gsetup-sofar {
-  padding: 4px 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-.gsetup-srow {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--outline);
-}
-.gsetup-srow:last-child {
-  border-bottom: 0;
-}
-.gsetup-sofar.one .gsetup-srow {
-  display: block;
-}
-.gsetup-sofar.one .gsetup-stx {
-  font-weight: 700;
-}
-.gsetup-slab {
-  font-size: var(--fs-label);
-  color: var(--mut);
-}
-.gsetup-stx {
-  display: block;
-  font-size: var(--fs-body);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gsetup-link {
-  width: 1px;
-  height: 16px;
-  margin: 0 0 8px 20px;
-  background: var(--outline-strong);
-}
-.gsetup-q {
-  margin: 8px 0 4px;
-  font-size: var(--fs-headline);
-  font-weight: 700;
-  line-height: 1.4;
-}
-.gsetup-sub {
-  margin: 0 0 12px;
-  font-size: var(--fs-body);
-  color: var(--mut);
-}
-.gsetup-sub.tight {
-  margin-bottom: 4px;
-}
-.gsetup-area {
-  display: block;
-  resize: none;
-}
-.gsetup-lab,
-.gsetup-exh {
-  margin: 16px 0 6px;
-  font-size: var(--fs-label);
-  font-weight: 700;
-  color: var(--mut);
-}
-.gsetup-exh {
-  margin-bottom: 8px;
-}
-.gsetup-ex {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  box-sizing: border-box;
-  margin: 0 0 8px;
-  padding: 0 12px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-md);
-  font-family: var(--font-ui);
-  font-size: var(--fs-title-s);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-.gsetup-due {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.gsetup-mid {
-  margin-top: 8px;
-}
-.gsetup-addstep {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  box-sizing: border-box;
-  margin: 8px 0 0;
-  background: var(--surface-lowest);
-  border: 1px dashed var(--outline-strong);
-  border-radius: var(--r-md);
-  font-family: var(--font-ui);
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  color: var(--accent);
-  cursor: pointer;
-}
-.gsetup-btns {
-  display: grid;
-  gap: 8px;
-  margin-top: 24px;
-}
-
-/* スタッフ：はしごの下の入力 1 行と注意書き */
-.gstaff {
-  margin-top: 12px;
 }
 .gstaff-form {
   display: flex;
@@ -29511,6 +28924,1261 @@ body:has(.mhead) .figed-canvas {
 .gl.home .hp-goaldecide {
   min-height: 44px;
   font-size: var(--fs-body);
+}
+
+/* ===== goals-nest §2・§3・§4-5: 入れ子の枠（.gn 系）・数字の区画（.gn-panel 系）。基底＝スマホと PC の両方 ===== */
+.gn {
+  min-width: 0;
+}
+/* 夢の面：紺のベタ（ホームのヒーローの濃い側と同じ値。グラデーションにしない） */
+.gn-dream {
+  box-sizing: border-box;
+  margin-bottom: 12px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: #0b1f4d;
+  color: var(--surface-lowest);
+}
+.gn-dk {
+  font-size: var(--fs-label);
+  color: rgba(255, 255, 255, 0.72);
+}
+.gn-dt {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-headline);
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--surface-lowest);
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: auto-phrase;
+}
+button.gn-dt {
+  cursor: pointer;
+}
+.gn-dt.mut {
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.72);
+}
+.gn-dline {
+  margin-top: 4px;
+  font-size: var(--fs-label);
+  color: rgba(255, 255, 255, 0.72);
+}
+/* 枠 */
+.gn-f {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gn > .gn-f {
+  margin-bottom: 12px;
+}
+.gn-f .gn-f {
+  margin-top: 14px;
+}
+.gn-f.lv-year {
+  background: var(--surface-low);
+}
+.gn-f.lv-week {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+}
+/* 親の区切りの「今」の升を指す小さな山（菱形の上半分。地と線は枠と同じ） */
+.gn-n {
+  position: absolute;
+  top: -7px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  transform: rotate(45deg);
+  background: inherit;
+  border-left: 1px solid;
+  border-top: 1px solid;
+  border-color: inherit;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  pointer-events: none;
+}
+.gn-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  box-sizing: border-box;
+}
+button.gn-h {
+  min-height: 44px;
+  margin: -10px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gn-pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+.gn-pill.on {
+  background: var(--accent);
+  color: var(--surface-lowest);
+}
+.gn-period {
+  font-size: var(--fs-label);
+  color: var(--mut);
+  white-space: nowrap;
+}
+.gn-left {
+  margin-left: auto;
+  font-size: var(--fs-label);
+  color: var(--mut);
+  white-space: nowrap;
+}
+.gn-left b {
+  margin: 0 2px;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.gn-chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--mut);
+  transform: rotate(90deg);
+}
+.gn-chev.open {
+  transform: rotate(-90deg);
+}
+/* 「あと N 日」が無い頭の行（目標がまだ無い・期限が過ぎた）でも、開閉の印は右端に置く */
+.gn-period + .gn-chev {
+  margin-left: auto;
+}
+/* 目標の文 */
+.gn-g {
+  min-width: 0;
+}
+.gn-t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.gn-t {
+  min-height: 44px;
+  margin: -6px 0;
+  cursor: pointer;
+}
+div.gn-t {
+  margin-top: 6px;
+}
+.gn-t.wk {
+  font-size: var(--fs-title);
+}
+button.gn-t.sel {
+  margin: 6px 0 4px;
+  padding: 0 8px;
+}
+.gn-t.sel {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-radius: var(--r-md);
+}
+.gn-sub {
+  margin-top: 2px;
+  font-size: var(--fs-label);
+  line-height: 1.4;
+  color: var(--mut);
+}
+.gn-none {
+  margin-top: 6px;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--mut);
+}
+.gn-decide {
+  margin-top: 8px;
+}
+.gn-if {
+  font-size: var(--fs-label);
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.gn-grade {
+  display: block;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ink);
+  text-align: left;
+}
+button.gn-grade {
+  min-height: 44px;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+.gn-mid {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--outline);
+}
+.gn-f .gl-add {
+  min-height: 44px;
+}
+/* 時間の線：時間の経過であって目標の進みではない（棒にしない） */
+.gn-timewrap {
+  margin-top: 10px;
+}
+.gn-time {
+  position: relative;
+  height: 14px;
+}
+.gn-time::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 2px;
+  background: var(--outline-strong);
+}
+.gn-time::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 3px;
+  width: 2px;
+  height: 8px;
+  background: var(--outline-strong);
+}
+.gn-time-past {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  height: 2px;
+  background: var(--mut);
+}
+.gn-time-past::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 2px;
+  height: 8px;
+  background: var(--mut);
+}
+.gn-time-now {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--surface-lowest);
+  border-radius: 999px;
+  background: var(--accent);
+}
+/* 数字の行 */
+.gn-data {
+  display: flex;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--outline);
+}
+.gn-data.first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.gn-d {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-left: 1px solid var(--outline);
+}
+.gn-d:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+button.gn-d {
+  margin: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: none;
+  font-family: var(--font-ui);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.gn-d:first-child {
+  border-left: 0;
+}
+.gn-dl {
+  font-size: var(--fs-label);
+  line-height: 1.3;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.gn-dv {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 4px;
+}
+.gn-num {
+  font-family: var(--font-display);
+  font-size: var(--fs-display);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+/* 数字：スマホは表示用の書体（太さは 1 つだけ。太字を作らせない）。PC は .app の中で表示用の書体が UI の書体に替わるので、太字にして弱く見えないようにする */
+.gn-num:not(.txt) {
+  font-weight: 700;
+  font-synthesis: none;
+}
+/* PC の重ね表示（.app の外）も、PC の決まり（数字は UI の書体）にそろえる */
+.goalov.pc {
+  --font-display: var(--font-ui);
+}
+.gn-num.txt {
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.gn-unit {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.gn-ds {
+  margin-top: 2px;
+  font-size: var(--fs-label);
+  line-height: 1.3;
+  color: var(--mut);
+}
+.gn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gn-row b {
+  font-size: var(--fs-body);
+  color: var(--ink);
+}
+.gn-row .gl-link {
+  min-height: 44px;
+  margin: -10px 0;
+  font-size: var(--fs-body);
+}
+.gn-trail {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+}
+/* 見直しの印：緑・赤は使わない */
+.gn-mk {
+  flex: none;
+}
+.gn-mk circle {
+  fill: var(--surface-lowest);
+  stroke: var(--outline-strong);
+  stroke-width: 2;
+}
+.gn-mk.done circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.gn-mk.done path {
+  fill: none;
+  stroke: var(--surface-lowest);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gn-mk.half circle {
+  stroke: var(--accent);
+}
+.gn-mk.half path {
+  fill: var(--accent);
+}
+.gn-mk.none circle {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-dasharray: 2.5 2.5;
+}
+/* 区切り */
+.gn-sl {
+  margin-top: 12px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gn-strip {
+  display: flex;
+  gap: 3px;
+  margin-top: 6px;
+}
+.gn-c {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-label);
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+button.gn-c {
+  cursor: pointer;
+}
+.gn-c.fut {
+  color: var(--mut);
+}
+.gn-c.pre {
+  background: transparent;
+  border-style: dashed;
+  color: var(--mut);
+  opacity: 0.6;
+}
+.gn-c.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface-lowest);
+  font-weight: 700;
+}
+.gn-cm {
+  display: flex;
+  align-items: center;
+  height: 12px;
+}
+/* 今日の箱 */
+.gn-today {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--accent-tint-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+}
+.gn-today-bd {
+  flex: 1;
+  min-width: 0;
+}
+.gn-today-bd .gn-sub {
+  margin-top: 0;
+}
+.gn-today-t {
+  margin-top: 2px;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.gn-today .gn-none {
+  margin-top: 2px;
+}
+.gn-ring {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+}
+.gn-ring svg {
+  display: block;
+}
+.gn-ring circle {
+  fill: none;
+  stroke-width: 6;
+}
+.gn-ring .bg {
+  stroke: var(--outline);
+}
+.gn-ring .fg {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+.gn-ring b {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-label);
+}
+/* 何も無いとき・スタッフの入力の面 */
+.gn-blank,
+.gstaff.gn-card {
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gn-blank p {
+  margin: 0 0 12px;
+  font-size: var(--fs-title-s);
+  line-height: 1.6;
+  color: var(--ink);
+}
+.gn-blank p:last-child {
+  margin-bottom: 0;
+}
+.gstaff.gn-card {
+  margin-top: 12px;
+}
+/* 数字の区画（白い面 3 枚） */
+.gn-datawrap {
+  margin-top: 12px;
+}
+.gn-panel {
+  box-sizing: border-box;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gn-ph {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gn-pr {
+  font-weight: 400;
+}
+.gn-pr.gn-pill {
+  font-weight: 700;
+}
+.gn-pnote {
+  margin: 6px 0 0;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--mut);
+}
+.gn-line {
+  width: 100%;
+  min-width: 0;
+}
+.gn-line svg {
+  display: block;
+}
+.gn-grid-line {
+  stroke: var(--outline);
+  stroke-width: 1;
+}
+.gn-axis {
+  fill: var(--mut);
+  font-size: 12px;
+  font-family: var(--font-ui);
+}
+.gn-area {
+  fill: var(--accent-tint);
+}
+.gn-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gn-pt {
+  fill: var(--surface-lowest);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.gn-grid {
+  min-width: 0;
+}
+.gn-grow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.gn-grow.head {
+  margin-bottom: 4px;
+}
+.gn-gl {
+  flex: none;
+  width: 38px;
+  margin-right: 6px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gn-gwd {
+  flex: none;
+  width: 24px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+  text-align: center;
+}
+.gn-gc {
+  flex: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--surface-container);
+}
+.gn-gc.lv1 {
+  background: var(--accent);
+  opacity: 0.25;
+}
+.gn-gc.lv2 {
+  background: var(--accent);
+  opacity: 0.55;
+}
+.gn-gc.lv3 {
+  background: var(--accent);
+}
+.gn-gc.fut {
+  background: none;
+  border: 1px dashed var(--outline-strong);
+}
+.gn-gm {
+  display: inline-flex;
+  margin-left: 8px;
+}
+/* 書いた日の凡例：小さな升＋名前を折り返して並べる */
+.gn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gn-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gn-legend .gn-gc {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+/* ===== goals-nest §4: 決める画面（直すシート・月を選ぶ部品・設定・見直し）。灰色の背景の上に、文字・入力欄・ボタンをじかに置かず、白い面に入れる。基底＝スマホと PC の両方 ===== */
+.gn-card {
+  box-sizing: border-box;
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gn-sl.first {
+  margin-top: 0;
+}
+.gn-card .gn-sl,
+.gn-sheetcard .gn-sl {
+  margin-bottom: 8px;
+}
+/* 月を選ぶ部品 */
+.gn-mp {
+  min-width: 0;
+}
+.gn-mp-pre {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.gn-mp-p {
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--outline-strong);
+  border-radius: 999px;
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ink);
+  cursor: pointer;
+}
+.gn-mp-p.on {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 700;
+}
+.gn-mp-yr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.gn-mp-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.gn-mp-nav:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.gn-mp-nav svg {
+  width: 20px;
+  height: 20px;
+}
+.gn-mp-y {
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.gn-mp-g {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.gn-mp-m {
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.gn-mp-m.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface-lowest);
+  font-weight: 700;
+}
+/* 直すシート */
+.gn-sheetcard {
+  box-sizing: border-box;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gn-sheetcard.flush {
+  padding: 0;
+  overflow: hidden;
+}
+.gn-sheetta {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ink);
+  resize: none;
+}
+.gn-sheethint {
+  margin-top: 8px;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--mut);
+}
+.gn-sheethint.first {
+  margin: 0 0 6px;
+}
+.gn-sheetlab {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--outline);
+}
+.gn-sheetlab.in {
+  margin: 0;
+  padding: 12px 16px;
+}
+.gn-sheetlab:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.gn-sheetlab:first-child + .gn-sheetta {
+  margin-top: 12px;
+}
+.gn-sheetlab label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gn-sheetin {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-title-s);
+  color: var(--ink);
+}
+.gn-duerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.gn-duek {
+  font-size: var(--fs-title-s);
+  color: var(--ink);
+}
+.gn-duev {
+  margin-left: auto;
+  font-size: var(--fs-body);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.gn-duepick {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--outline);
+}
+/* 設定の中：期限の行を入力欄と同じ見え方の箱に */
+.gn-duebox {
+  overflow: hidden;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+}
+.gn-qdue {
+  margin-top: 16px;
+}
+/* 設定・見直しの共通：進み具合・問いの面・入力欄 */
+.gn-prog {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gn-pbar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--outline);
+}
+.gn-pbar.done {
+  background: var(--accent);
+}
+.gn-pbar.now {
+  background: var(--accent-tint-strong);
+}
+.gn-pn {
+  margin-left: 6px;
+  font-size: var(--fs-body);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.gn-sofar {
+  margin-bottom: 12px;
+}
+.gn-dream.sm {
+  margin-bottom: 0;
+  padding: 12px;
+}
+.gn-dream.sm .gn-dt {
+  min-height: 0;
+  font-size: var(--fs-title);
+}
+.gn-sofar > .gn-f {
+  margin-top: 12px;
+}
+.gn-sofar .gn-t {
+  margin-top: 6px;
+}
+.gn-sofar-x {
+  font-weight: 400;
+}
+.gn-q.dream {
+  border-color: #0b1f4d;
+  background: #0b1f4d;
+  color: var(--surface-lowest);
+}
+.gn-qh {
+  margin: 0 0 4px;
+  font-size: var(--fs-headline);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.gn-qs {
+  margin: 0 0 12px;
+  font-size: var(--fs-body);
+  color: var(--mut);
+}
+.gn-qs.tight {
+  margin-bottom: 4px;
+}
+.gn-q.dream .gn-qs,
+.gn-q.dream .gn-exh {
+  color: rgba(255, 255, 255, 0.72);
+}
+.gn-qin {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-title-s);
+  line-height: 1.5;
+  color: var(--ink);
+  resize: none;
+}
+.gn-qin.one {
+  height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.gn-q.dream .gn-qin {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--surface-lowest);
+}
+.gn-q.dream .gn-qin::placeholder {
+  color: rgba(255, 255, 255, 0.56);
+}
+.gn-ql {
+  display: block;
+  margin: 16px 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gn-ql.first {
+  margin-top: 8px;
+}
+.gn-exh {
+  margin: 16px 0 8px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gn-exs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gn-ex {
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.gn-q.dream .gn-ex {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--surface-lowest);
+}
+.gn-qmid {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--outline);
+}
+.gn-addstep {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 12px 0 0;
+  border: 1px dashed var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+.gn-qbtns {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+.gn-later {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--mut);
+  text-align: center;
+  cursor: pointer;
+}
+.gn-q.dream .gn-later {
+  color: rgba(255, 255, 255, 0.72);
+}
+/* 見直し */
+.gn-rtext {
+  margin: 4px 0 12px;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gn-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.gn-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+.gn-bv {
+  height: 16px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  line-height: 16px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.gn-bt {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  height: 72px;
+}
+.gn-bt i {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.gn-bt b {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--outline-strong);
+}
+.gn-bt u {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background: var(--outline);
+}
+.gn-bl {
+  margin-top: 4px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gn-rec .gn-sub {
+  margin-top: 8px;
+}
+.gn-rrows {
+  margin-top: 4px;
+}
+.gn-rrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid var(--outline);
+}
+.gn-rrows.flat {
+  margin: 0 0 12px;
+}
+.gn-rrows.flat .gn-rrow:first-child {
+  border-top: 0;
+}
+.gn-rk {
+  flex: none;
+  min-width: 56px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.gn-rt {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gn-rt.none {
+  color: var(--mut);
+}
+.gn-ra {
+  flex: none;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+}
+.gn-rec .gn-mk {
+  flex: none;
+}
+.gn-rbtns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.gn-rbtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 64px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--ink);
+  cursor: pointer;
+}
+.gn-rbtn.on {
+  border: 2px solid var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 700;
+}
+.gn-rv .gn-rbtns + .gn-sub {
+  margin-top: 8px;
+}
+.gn-rv .gn-rmonth {
+  margin: 4px 0 8px;
+}
+.gn-rv .phubseg {
+  margin: 8px 0;
+}
+.gn-rv .gn-qin {
+  margin-top: 8px;
+}
+.gn-rv .gn-ql + .gn-qin {
+  margin-top: 0;
 }
 
 /* ===== note-free §4・§6: 自由ノート（4 つ目の種類）の色・作成の 3 つのボタン（.freeadd）・題名の行（.freehead）・詳細の題名（.freedetail）。基底＝スマホと PC の両方 ===== */

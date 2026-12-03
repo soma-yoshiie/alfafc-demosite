@@ -58,7 +58,7 @@ export interface GoalsContextValue {
   setLongLabel: (playerId: string, label: string) => boolean;
   /** はじめての設定を終えた印 */
   setSetupDone: (playerId: string, done: boolean) => boolean;
-  /** 目標の画面の見せ方（はしご／階段） */
+  /** 目標の画面の見せ方（古い保存の名残。入れ子の枠にしてからは使わない） */
   setView: (playerId: string, view: "ladder" | "stairs") => boolean;
 
   /** 重ね表示（GoalOverlay）で開いている目標の画面。閉じていれば null */

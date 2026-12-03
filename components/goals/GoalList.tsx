@@ -85,21 +85,23 @@ export default function GoalList({
 
   return (
     <div className="glist">
-      <div className="glist-card">{list}</div>
-      {(yearActive < MAX_YEAR || midCount < MAX_MID) && (
-        <div className="glist-adds">
-          {yearActive < MAX_YEAR && yearActive > 0 && (
-            <button type="button" className="gl-add" onClick={() => onEdit({ kind: "goal", level: "year" })}>
-              ＋ 今年の目標を足す
-            </button>
-          )}
-          {midCount < MAX_MID && (
-            <button type="button" className="gl-add" onClick={() => onEdit({ kind: "goal", level: "mid" })}>
-              ＋ 段を足す
-            </button>
-          )}
-        </div>
-      )}
+      <div className="glist-card">
+        {list}
+        {(yearActive < MAX_YEAR || midCount < MAX_MID) && (
+          <div className="glist-adds">
+            {yearActive < MAX_YEAR && yearActive > 0 && (
+              <button type="button" className="gl-add" onClick={() => onEdit({ kind: "goal", level: "year" })}>
+                ＋ 今年の目標を足す
+              </button>
+            )}
+            {midCount < MAX_MID && (
+              <button type="button" className="gl-add" onClick={() => onEdit({ kind: "goal", level: "mid" })}>
+                ＋ 段を足す
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

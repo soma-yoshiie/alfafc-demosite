@@ -48,7 +48,7 @@ import type {
 } from "@/lib/types";
 import { dmThreadKey, isOppActor, migratePlan, oppIndex } from "@/lib/types";
 import type { UserArticle } from "@/lib/articles";
-import { daysAgoStr } from "@/lib/dates";
+import { daysAgoStr, addDaysStr, weekStart } from "@/lib/dates";
 import { buildSlots, groupOf } from "@/lib/formations";
 import type { AssignPair } from "@/lib/autoAssign";
 import {
@@ -1507,7 +1507,39 @@ const PRACTICE_DEMO_AT = "うまくいった場面：\n3対2 で受ける前に�
 function sampleNotebook(): NotebookEntry[] {
   const dayAgo = daysAgoStr;
   const ts = (n: number) => Date.now() - n * 86400_000;
+  // goals-nest §5: 佐藤 蒼空(p08) の過去 8 週の練習ノート（週の平均が古い順におよそ 50・55・48・60・64・58・66・66）。
+  // 日付は「今週の月曜 − 7k ＋ 曜日（月曜から数えた日数 0〜6）」。goalPre は lib/sampleGoals.ts のその週の目標に沿う。スタッフのコメントは付けず、既読にする
+  const thisMonday = weekStart(dayAgo(0));
+  const pastWeeks: [number, string, [number, number][]][] = [
+    [8, "パスを受ける前に声を出す", [[1, 48], [3, 52]]],
+    [7, "逆サイドを 1 回見る", [[1, 52], [3, 55], [5, 58]]],
+    [6, "逆サイドを 1 回見る", [[1, 45], [3, 51]]],
+    [5, "左足のインサイドで止める", [[1, 56], [3, 60], [5, 64]]],
+    [4, "左足のインサイドで止める", [[1, 62], [3, 66]]],
+    [3, "左足のインサイドで止める", [[1, 55], [3, 58], [5, 61]]],
+    [2, "逆足でトラップする", [[1, 64], [3, 68]]],
+    [1, "逆足でトラップして前を向く", [[1, 62], [3, 66], [5, 70]]],
+  ];
+  const pastNotes: NotebookEntry[] = pastWeeks.flatMap(([k, goalPre, days]) =>
+    days.map(([d, achievement]): NotebookEntry => {
+      const date = addDaysStr(thisMonday, -7 * k + d);
+      const [y, m, dd] = date.split("-").map(Number);
+      const at = new Date(y, m - 1, dd, 18, 0).getTime();
+      return {
+        id: `note_p08_w${k}_${d}`,
+        playerId: "p08",
+        kind: "practice",
+        date,
+        ts: at,
+        goalPre,
+        achievement,
+        goalId: k === 1 ? "goal_p08_week_prev" : `goal_p08_week_m${k}`,
+        staffSeenAt: at + 3600_000,
+      };
+    })
+  );
   return [
+    ...pastNotes,
     /* --- 佐藤 蒼空(p08)：練習＋自主練の継続例（間隔は不均等） --- */
     {
       id: "note_practice1",

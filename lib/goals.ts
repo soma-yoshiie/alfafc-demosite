@@ -5,10 +5,11 @@
  * - 週は月曜始まり（lib/dates.ts の weekStart）。日付は端末の時刻（YYYY-MM-DD の文字列）で扱う。
  */
 
-import type { NotebookEntry, Player, SchoolStage } from "./types";
+import type { NotebookEntry, Player, SchoolStage, MatchRecord } from "./types";
+import { STAGE_GRADES, gradeLabel } from "./types";
 import { addDaysStr, weekStart } from "./dates";
-import type { PlayerProfile } from "./profile";
-import { gradeTermLabel } from "./profile";
+import type { ChoiceStatus, PlayerProfile } from "./profile";
+import { gradeTermLabel, ratingSum, neededSumFor, compareCards, CHOICE_STATUS_LABEL } from "./profile";
 
 export type GoalLevel = "long" | "mid" | "year" | "month" | "week";
 export type GoalStatus = "active" | "done" | "changed";
@@ -451,4 +452,461 @@ export function setupEntryLabel(pg: PlayerGoals): string {
 export function isBlank(pg: PlayerGoals, profile: PlayerProfile): boolean {
   const dream = (profile.career.futureGoal ?? "").trim();
   return !dream && !pg.goals.some((g) => g.status !== "changed");
+}
+
+
+/* ===================== 入れ子の枠（goals-nest） ===================== */
+/*
+ * 目標の画面の「入れ子の枠＋数字」（specs/goals-nest.md）が使う純粋な関数。
+ * どれも引数で受け取った物だけから計算する（Date.now()・localStorage を読まない。今日は today: string）。
+ * 数字はどれも本人の過去の値だけ（順位・平均との差・連続は出さない）。
+ */
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const ymd = (date: string): [number, number, number] => {
+  const [y, m, d] = date.split("-").map(Number);
+  return [y, m, d];
+};
+/** 日付どうしの日数の差（b − a）。夏時間に左右されないよう UTC で数える */
+function dayDiff(a: string, b: string): number {
+  const [ay, am, ad] = ymd(a);
+  const [by, bm, bd] = ymd(b);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+const avgRound = (xs: number[]): number | null =>
+  xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null;
+
+/* ---------- 年度・期間 ---------- */
+
+/** その日が入る年度の始まりの年（4〜12 月はその年、1〜3 月は前の年） */
+export function fiscalYearOf(date: string): number {
+  const [y, m] = ymd(date);
+  return m >= 4 ? y : y - 1;
+}
+/** その日が入る年度の始め（4/1）。終わり（3/31）は既存の schoolYearEnd */
+export function schoolYearStart(today: string): string {
+  return `${fiscalYearOf(today)}-04-01`;
+}
+export interface Span {
+  /** 始め・終わり（どちらもその日を含む。YYYY-MM-DD） */
+  start: string;
+  end: string;
+  /** 過ぎた割合 0〜1（始めより前は 0、終わりより後は 1）。時間の経過であって目標の進みではない */
+  progress: number;
+  /** 終わりまでの日数（終わりの日は 0。過ぎたら 0） */
+  daysLeft: number;
+}
+/** 期間のうち過ぎた割合＝今日より前の日数 ÷ 期間の日数（始めの日は 0。今日の分は数えない。終わりの日の次の日から 1） */
+export function spanOf(start: string, end: string, today: string): Span {
+  const total = Math.max(1, dayDiff(start, end) + 1);
+  const passed = dayDiff(start, today);
+  return {
+    start,
+    end,
+    progress: Math.min(1, Math.max(0, passed / total)),
+    daysLeft: Math.max(0, dayDiff(today, end)),
+  };
+}
+/** 今年度（4/1〜3/31）の期間 */
+export function yearSpan(today: string): Span {
+  return spanOf(schoolYearStart(today), schoolYearEnd(today), today);
+}
+/** 今月の期間（1 日〜末日） */
+export function monthSpan(today: string): Span {
+  const ym = monthOf(today);
+  return spanOf(`${ym}-01`, monthEnd(ym), today);
+}
+/** 今週の期間（月曜〜日曜） */
+export function weekSpan(today: string): Span {
+  const mon = weekStart(today);
+  return spanOf(mon, addDaysStr(mon, 6), today);
+}
+/** 大きな目標の期限（YYYY-MM-DD。月だけの期限は月末にそろえる）まで・今の学校の入学の年度の 4/1 からの時間の線。学年が分からなければ null。期限が無ければ null（既定の期限は longStats が決める） */
+export function longSpan(
+  today: string,
+  grade: number | null | undefined,
+  due: string | undefined
+): Span | null {
+  if (typeof grade !== "number" || grade < 1) return null;
+  if (!due || due.length < 7) return null;
+  const startY = fiscalYearOf(today) - (grade - 1);
+  return spanOf(`${startY}-04-01`, monthEnd(monthOf(due)), today);
+}
+
+/** その月（YYYY-MM）の前の月 */
+export function prevMonthOf(ym: string): string {
+  return monthOf(addDaysStr(`${ym}-01`, -1));
+}
+/** その月（YYYY-MM）と 1 日でも重なる週の月曜の一覧（月曜始まり。4〜6 個） */
+export function weeksOverlappingMonth(ym: string): string[] {
+  const end = monthEnd(ym);
+  const out: string[] = [];
+  for (let m = weekStart(`${ym}-01`); m <= end; m = addDaysStr(m, 7)) out.push(m);
+  return out;
+}
+
+/* ---------- 週・月の目標と見直しの印 ---------- */
+
+/** 見直しの印：できた・半分・まだ・見直していない（none）。目標が無い・まだ見直す時でない物は null */
+export type GoalMark = GoalReview | "none" | null;
+
+/** その週（月曜）の目標：続けている物を先に、無ければ達成した物（「変えた」は除く） */
+export function weekGoalOf(pg: PlayerGoals, monday: string): Goal | undefined {
+  const w = pg.goals.filter((g) => g.level === "week" && g.period === monday && g.status !== "changed");
+  return w.find((g) => g.status === "active") ?? w.find((g) => g.status === "done");
+}
+/** その月（YYYY-MM）の目標：続けている物を先に、無ければ達成した物 */
+export function monthGoalOf(pg: PlayerGoals, ym: string): Goal | undefined {
+  const w = pg.goals.filter((g) => g.level === "month" && g.period === ym && g.status !== "changed");
+  return w.find((g) => g.status === "active") ?? w.find((g) => g.status === "done");
+}
+/** 見直しの印。見直しがあればその結果、無ければ「目標があって期間が過ぎている」ときだけ none、それ以外は null */
+export function markOf(goal: Goal | undefined, over: boolean): GoalMark {
+  if (!goal) return null;
+  if (goal.review) return goal.review;
+  return over ? "none" : null;
+}
+
+/* ---------- 区切りの升 ---------- */
+
+/** (a) 学校の年度の升 */
+export interface YearCell {
+  /** 年度の始まりの年（2026 年度なら 2026） */
+  year: number;
+  /** 「中1」。学校の区分をこえる年度は西暦 4 桁 */
+  label: string;
+  /** 下の段：「済」「今年度」。先は空 */
+  sub: "済" | "今年度" | "";
+  now: boolean;
+  past: boolean;
+}
+/**
+ * 今の学校の 1 年生の年度から、大きな目標の期限が入る年度までの升（多くて 6。今の年度は必ず入れる）。
+ * 学年が無ければ空。期限が無いときは今の学校の卒業の年度まで
+ */
+export function schoolYearCells(
+  today: string,
+  stage: SchoolStage,
+  grade: number | null | undefined,
+  longDue: string | undefined
+): YearCell[] {
+  const last = STAGE_GRADES[stage].length;
+  if (typeof grade !== "number" || grade < 1 || grade > last) return [];
+  const now = fiscalYearOf(today);
+  const first = now - (grade - 1);
+  let end = longDue && longDue.length >= 7 ? fiscalYearOf(`${longDue.slice(0, 7)}-01`) : now + (last - grade);
+  if (end < now) end = now;
+  let from = first;
+  if (end - from + 1 > 6) {
+    // 6 升に収める：今の年度が入る範囲で、前から落とす
+    from = Math.min(now, end - 5);
+    end = from + 5;
+  }
+  const cells: YearCell[] = [];
+  for (let y = from; y <= end; y++) {
+    const n = y - first + 1;
+    cells.push({
+      year: y,
+      label: n <= last ? gradeLabel(stage, n) : String(y),
+      sub: y < now ? "済" : y === now ? "今年度" : "",
+      now: y === now,
+      past: y < now,
+    });
+  }
+  return cells;
+}
+
+/** (b) 今年度の 12 か月の升 */
+export interface MonthCell {
+  /** YYYY-MM */
+  ym: string;
+  /** 4〜12・1〜3 */
+  month: number;
+  now: boolean;
+  /** いちばん古い目標の月より前（「使う前」。点線の枠・薄い字） */
+  unused: boolean;
+  goal?: Goal;
+  /** 見直しの印（目標があって見直していなければ none。今月・先の月は見直し済みのときだけ） */
+  mark: GoalMark;
+}
+/** いちばん古い月・週の目標の月（YYYY-MM）。無ければ undefined */
+export function firstGoalMonth(pg: PlayerGoals): string | undefined {
+  let best: string | undefined;
+  for (const g of pg.goals) {
+    if ((g.level !== "month" && g.level !== "week") || !g.period) continue;
+    const ym = g.period.slice(0, 7);
+    if (!best || ym < best) best = ym;
+  }
+  return best;
+}
+/** 今年度の 4 月〜3 月の 12 升 */
+export function yearMonthCells(pg: PlayerGoals, today: string): MonthCell[] {
+  const y = fiscalYearOf(today);
+  const cur = monthOf(today);
+  const first = firstGoalMonth(pg) ?? cur;
+  return Array.from({ length: 12 }, (_, i) => {
+    const m = ((i + 3) % 12) + 1;
+    const ym = `${m >= 4 ? y : y + 1}-${pad2(m)}`;
+    const goal = monthGoalOf(pg, ym);
+    return { ym, month: m, now: ym === cur, unused: ym < first, goal, mark: markOf(goal, ym < cur) };
+  });
+}
+
+/** (c) 今月の週の升 */
+export interface WeekCell {
+  /** 月曜（YYYY-MM-DD） */
+  monday: string;
+  /** 「11/23」 */
+  label: string;
+  now: boolean;
+  past: boolean;
+  goal?: Goal;
+  mark: GoalMark;
+}
+/** 今月と重なる週の升（過去と今週は押せる＝呼ぶ側が now || past で決める） */
+export function monthWeekCells(pg: PlayerGoals, today: string): WeekCell[] {
+  const cur = weekStart(today);
+  return weeksOverlappingMonth(monthOf(today)).map((monday) => {
+    const goal = weekGoalOf(pg, monday);
+    const [, m, d] = ymd(monday);
+    return { monday, label: `${m}/${d}`, now: monday === cur, past: monday < cur, goal, mark: markOf(goal, monday < cur) };
+  });
+}
+
+/* ---------- 枠ごとの数字 ---------- */
+
+/** その本人の、その期間（両端を含む）のノート */
+function myNotesIn(notes: NotebookEntry[], playerId: string, from: string, to: string): NotebookEntry[] {
+  return notes.filter((n) => n.playerId === playerId && n.date >= from && n.date <= to);
+}
+/** 練習ノートの達成度の平均（四捨五入。達成度の付いた練習ノートが無ければ null） */
+export function achievementAvg(ns: NotebookEntry[]): number | null {
+  return avgRound(ns.flatMap((n) => (n.kind === "practice" && typeof n.achievement === "number" ? [n.achievement] : [])));
+}
+/** 今日意識したことのある日の数 */
+export function focusDayCount(ns: NotebookEntry[]): number {
+  return new Set(ns.filter((n) => noteFocus(n)).map((n) => n.date)).size;
+}
+
+/** 今月の数字：ノートの数・意識した日・練習ノートの達成度の平均と前の月の平均 */
+export interface MonthStats {
+  ym: string;
+  notes: number;
+  focusDays: number;
+  /** 練習ノートの達成度の平均（無ければ null＝升を出さない） */
+  achievement: number | null;
+  prevYm: string;
+  /** 前の月の平均（無ければ null） */
+  prevAchievement: number | null;
+}
+export function monthStats(notes: NotebookEntry[], playerId: string, today: string): MonthStats {
+  const ym = monthOf(today);
+  const prevYm = prevMonthOf(ym);
+  const cur = myNotesIn(notes, playerId, `${ym}-01`, monthEnd(ym));
+  const prev = myNotesIn(notes, playerId, `${prevYm}-01`, monthEnd(prevYm));
+  return {
+    ym,
+    notes: cur.length,
+    focusDays: focusDayCount(cur),
+    achievement: achievementAvg(cur),
+    prevYm,
+    prevAchievement: achievementAvg(prev),
+  };
+}
+
+/** 今年度の試合の数字（試合記録から） */
+export interface YearMatchStats {
+  /** 今年度の試合の数 */
+  matches: number;
+  /** 並び（lineup）のある試合の数（先発の分母。0 なら先発は出さない） */
+  lineupMatches: number;
+  /** そのうち本人が先発の数 */
+  starts: number;
+  goals: number;
+  assists: number;
+}
+export function yearMatchStats(
+  matches: MatchRecord[],
+  playerId: string,
+  today: string,
+  /** その試合が本人の対象か（先発の分母だけを絞る。得点・アシスト・試合数は絞らない） */
+  targets?: (m: MatchRecord) => boolean
+): YearMatchStats {
+  const from = schoolYearStart(today);
+  // 今日までの試合だけ（先の日付の試合は数えない）
+  const ms = matches.filter((m) => m.date >= from && m.date <= today);
+  const withLineup = ms.filter(
+    (m) => m.lineup && m.lineup.length > 0 && (!targets || targets(m) || m.lineup.some((l) => l.playerId === playerId))
+  );
+  return {
+    matches: ms.length,
+    lineupMatches: withLineup.length,
+    starts: withLineup.filter((m) => m.lineup!.some((l) => l.playerId === playerId)).length,
+    goals: ms.reduce((s, m) => s + m.goals.filter((g) => g.playerId === playerId).length, 0),
+    assists: ms.reduce((s, m) => s + m.goals.filter((g) => g.assistPlayerId === playerId).length, 0),
+  };
+}
+
+/** 週の見直しの並びの 1 つ */
+export interface ReviewTrailItem {
+  monday: string;
+  goal: Goal;
+  /** できた・半分・まだ・見直していない（過去の週なので none になりうる） */
+  mark: GoalMark;
+}
+/** 今週より前の週の目標の、新しい方から max 個を古い順に（1 週に 1 つ。「変えた」は除く） */
+export function reviewTrail(pg: PlayerGoals, today: string, max = 8): { items: ReviewTrailItem[] } {
+  const cur = weekStart(today);
+  const mondays = [...new Set(pg.goals.filter((g) => g.level === "week" && g.period && g.period < cur).map((g) => g.period!))].sort();
+  const items: ReviewTrailItem[] = [];
+  for (const monday of mondays) {
+    const goal = weekGoalOf(pg, monday);
+    if (goal) items.push({ monday, goal, mark: markOf(goal, true) });
+  }
+  return { items: items.slice(-max) };
+}
+
+/** 高校の枠の数字：時間の線・評定・第 1 志望 */
+export interface LongStats {
+  /** 時間の線（学年が分からなければ null＝出さない） */
+  span: Span | null;
+  /** 時間の線の終わりが、今の学校の卒業（3 月）と同じか。違えば見出しを「入学から期限まで」にする */
+  toGraduation: boolean;
+  /** 評定の合計。成績の目標があり通知表が 1 枚以上あるときだけ */
+  rating: {
+    /** いちばん新しい通知表の合計 */
+    now: number;
+    /** 目指す合計（neededSumFor） */
+    target: number;
+    /** あと何点（届いていれば 0） */
+    remaining: number;
+    /** 「中3 2学期まで」（期限が無ければ空） */
+    until: string;
+    /** 期限が今の学年なら true（ladderRows が成績の目標を今年の段に置く。数字は今年の枠に出す） */
+    inYear: boolean;
+  } | null;
+  /** 第 1 志望（志望校の順位がいちばん上。無ければ null） */
+  firstChoice: { school: string; status: ChoiceStatus; statusLabel: string } | null;
+}
+export function longStats(
+  profile: PlayerProfile,
+  stage: SchoolStage,
+  player: Player | undefined,
+  today: string,
+  longDue: string | undefined
+): LongStats {
+  const gg = profile.gradeGoal;
+  const cards = [...profile.reportCards].sort(compareCards);
+  const latest = cards[cards.length - 1];
+  const rating =
+    gg.targetAvg != null && latest
+      ? (() => {
+          const now = ratingSum(latest);
+          const target = neededSumFor(gg.targetAvg);
+          return {
+            now,
+            target,
+            remaining: Math.max(0, target - now),
+            until: gg.deadlineGrade != null ? `${gradeTermLabel(stage, gg.deadlineGrade, gg.deadlineTerm)}まで` : "",
+            inYear: player?.grade != null && gg.deadlineGrade === player.grade,
+          };
+        })()
+      : null;
+  const top = [...profile.career.choices].filter((c) => c.school.trim()).sort((a, b) => a.rank - b.rank)[0];
+  const [gy, gm] = defaultLongDue(today, stage, player?.grade);
+  const gradEnd = monthEnd(`${gy}-${pad2(gm)}`); // 今の学校を卒業する年の 3 月の末日
+  const end = longDue && longDue.length >= 7 ? monthEnd(monthOf(longDue)) : gradEnd;
+  return {
+    span: longSpan(today, player?.grade, end),
+    toGraduation: end === gradEnd,
+    rating,
+    firstChoice: top ? { school: top.school, status: top.status, statusLabel: CHOICE_STATUS_LABEL[top.status] } : null,
+  };
+}
+
+/* ---------- 夢の面と積み上げ ---------- */
+
+export interface DreamStats {
+  /** いちばん古い週の目標の週の月曜 */
+  since: string;
+  /** そこから今週までの週の数（その週を 1 と数える） */
+  weeks: number;
+  /** その月曜から今日までの、本人のノートの数（全部の種類） */
+  notes: number;
+  /** そのうち今日意識したことのある日の数 */
+  focusDays: number;
+  /** 見直しの結果が付いた週の数（週ごとに 1 と数える） */
+  reviewedWeeks: number;
+}
+/** 週の目標が 1 つも無ければ null（1 行を出さない） */
+export function dreamStats(pg: PlayerGoals, notes: NotebookEntry[], playerId: string, today: string): DreamStats | null {
+  const periods = pg.goals.filter((g) => g.level === "week" && g.period && g.status !== "changed").map((g) => g.period!);
+  if (periods.length === 0) return null;
+  const since = [...periods].sort()[0];
+  const cur = weekStart(today);
+  const mine = myNotesIn(notes, playerId, since, today);
+  return {
+    since,
+    weeks: Math.max(1, Math.round(dayDiff(since, cur) / 7) + 1),
+    notes: mine.length,
+    focusDays: focusDayCount(mine),
+    reviewedWeeks: new Set(pg.goals.filter((g) => g.level === "week" && g.period && g.review && g.status !== "changed").map((g) => g.period)).size,
+  };
+}
+
+/* ---------- 達成度の動き・書いた日 ---------- */
+
+export interface WeekAchievement {
+  monday: string;
+  /** 練習ノートの達成度のその週の平均（無い週は null＝線を切る） */
+  avg: number | null;
+}
+/** 直近 weeks 週（今週を含む）の週ごとの達成度の平均。古い順 */
+export function weeklyAchievement(notes: NotebookEntry[], playerId: string, today: string, weeks = 9): WeekAchievement[] {
+  const cur = weekStart(today);
+  return Array.from({ length: weeks }, (_, i) => {
+    const monday = addDaysStr(cur, -7 * (weeks - 1 - i));
+    return { monday, avg: achievementAvg(myNotesIn(notes, playerId, monday, addDaysStr(monday, 6))) };
+  });
+}
+/**
+ * 札：値のある週が 4 つ以上あるとき、新しい方の半分の平均 − 古い方の半分の平均（週の数は半分ずつ。奇数なら真ん中は除く）。
+ * 5 以上高ければ「のびている」、−5 より大きく 5 未満なら「たもっている」、5 以上低ければ札なし
+ */
+export function achievementTrend(series: WeekAchievement[]): "のびている" | "たもっている" | null {
+  const v = series.flatMap((s) => (s.avg == null ? [] : [s.avg]));
+  if (v.length < 4) return null;
+  const h = Math.floor(v.length / 2);
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  const diff = mean(v.slice(v.length - h)) - mean(v.slice(0, h));
+  return diff >= 5 ? "のびている" : diff > -5 ? "たもっている" : null;
+}
+
+/** 書いた日の濃さ：0 書いていない／1 書いた／2 今日意識したことも書いた／3 達成度 70% 以上。まだ来ていない日は null */
+export type WriteLevel = 0 | 1 | 2 | 3 | null;
+export interface WriteRow {
+  monday: string;
+  mark: GoalMark;
+  /** 月〜日 */
+  days: { date: string; level: WriteLevel }[];
+}
+/** 直近 weeks 週（今週を含む）の 週 × 7 日。古い順（上が古い） */
+export function writeGrid(pg: PlayerGoals, notes: NotebookEntry[], playerId: string, today: string, weeks = 9): WriteRow[] {
+  const cur = weekStart(today);
+  return Array.from({ length: weeks }, (_, i) => {
+    const monday = addDaysStr(cur, -7 * (weeks - 1 - i));
+    const days = weekDays(notes, playerId, monday).map((d) => ({
+      date: d.date,
+      level: (d.date > today
+        ? null
+        : !d.written
+        ? 0
+        : (d.achievement ?? -1) >= 70
+        ? 3
+        : d.focus
+        ? 2
+        : 1) as WriteLevel,
+    }));
+    return { monday, mark: markOf(weekGoalOf(pg, monday), monday < cur), days };
+  });
 }

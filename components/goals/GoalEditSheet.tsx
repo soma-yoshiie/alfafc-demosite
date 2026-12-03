@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Field, HubSheet, Seg, SheetDelete, SheetSave } from "../hub/common";
+import { HubSheet, Seg, SheetDelete, SheetSave } from "../hub/common";
+import { DueField } from "./MonthPicker";
+import type { MonthPreset } from "./MonthPicker";
 import { useGoalData } from "./useGoalData";
 import { addDaysStr, weekStart } from "@/lib/dates";
 import {
@@ -22,7 +24,8 @@ import type { Goal, GoalLevel } from "@/lib/goals";
 import type { GoalInput } from "../GoalsProvider";
 
 /**
- * 直すシート（specs/goals.md §2-3）。今のプロフィールの編集と同じ HubSheet。上から：目標（文）→ 期限 →
+ * 直すシート（specs/goals.md §2-3。見た目は specs/goals-nest.md §4-1：白い面に載せ、期限は月を選ぶ部品）。
+ * 今のプロフィールの編集と同じ HubSheet。上から：目標（文）→ 期限（大きな目標は、その下に段の名前）→
  * 3 つの選択（今ある目標のときだけ）→「保存」。夢は進路の将来の目標を直す。
  */
 
@@ -80,10 +83,24 @@ export default function GoalEditSheet({
       : monthEnd(period!)
     : `${dueY}-${String(dueM).padStart(2, "0")}-${String(new Date(dueY, dueM, 0).getDate()).padStart(2, "0")}`;
 
-  const years: number[] = [];
-  for (let y = ty - 1; y <= ty + 12; y++) years.push(y);
-  if (!years.includes(dueY)) years.push(dueY);
-  years.sort((a, b) => a - b);
+  // 候補：N か月後の月末
+  const afterMonths = (n: number) => {
+    const t = ty * 12 + (tm - 1) + n;
+    return monthEnd(`${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`);
+  };
+  const fmtDue = (v: string) => `${Number(v.slice(0, 4))} 年 ${Number(v.slice(5, 7))} 月`;
+  const presets: MonthPreset[] =
+    level === "long"
+      ? [
+          { label: `卒業（${fmtDue(monthEnd(`${fbY}-${String(fbM).padStart(2, "0")}`))}）`, value: monthEnd(`${fbY}-${String(fbM).padStart(2, "0")}`) },
+          { label: "1 年後", value: afterMonths(12) },
+        ]
+      : level === "year"
+        ? [{ label: "今年度の終わり", value: schoolYearEnd(today) }]
+        : [
+            { label: "半年後", value: afterMonths(6) },
+            { label: "1 年後", value: afterMonths(12) },
+          ];
 
   const baseLabel = isDream
     ? "夢"
@@ -162,67 +179,91 @@ export default function GoalEditSheet({
 
   return (
     <HubSheet title={title} onClose={onClose}>
-      {level === "long" && !isDream && (
-        <Field label="段の名前">
-          <input aria-label="段の名前" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="高校" />
-        </Field>
-      )}
-      {isDream ? (
-        <Field label="夢" hint="進路の『将来の目標』と同じものです">
-          <textarea aria-label="夢" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
-        </Field>
-      ) : doneMode ? (
-        <Field label="次の目標（任意）">
-          <input aria-label="次の目標" value={nextText} onChange={(e) => setNextText(e.target.value)} />
-        </Field>
-      ) : (
-        <Field label="目標" hint={bad ? "そのために今週やることは？" : undefined}>
-          <input
-            aria-label="目標"
-            value={text}
-            placeholder={periodic ? "例）受ける前に首を振る" : undefined}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </Field>
-      )}
-      {!isDream &&
-        (periodic ? (
-          <Field label="期限">
-            <input
-              aria-label="期限"
-              readOnly
-              value={level === "week" ? fmtWeekRange(period!) : fmtMonthOnly(period!)}
+      <div className="gn-sheetcard">
+        {isDream ? (
+          <>
+            <textarea
+              className="gn-sheetta"
+              aria-label="夢"
+              rows={3}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
             />
-          </Field>
+            <div className="gn-sheethint">進路の『将来の目標』と同じものです</div>
+          </>
+        ) : doneMode ? (
+          <>
+            <div className="gn-sheethint first">次の目標（任意）</div>
+            <textarea
+              className="gn-sheetta"
+              aria-label="次の目標"
+              rows={2}
+              value={nextText}
+              onChange={(e) => setNextText(e.target.value)}
+            />
+          </>
         ) : (
-          <div className="formrow">
-            <Field label="期限（年）">
-              <select aria-label="期限の年" value={dueY} onChange={(e) => setDueY(Number(e.target.value))}>
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    {y} 年
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="期限（月）">
-              <select aria-label="期限の月" value={dueM} onChange={(e) => setDueM(Number(e.target.value))}>
-                {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                  <option key={m} value={m}>
-                    {m} 月
-                  </option>
-                ))}
-              </select>
-            </Field>
+          <>
+            <textarea
+              className="gn-sheetta"
+              aria-label="目標"
+              rows={2}
+              value={text}
+              placeholder={periodic ? "例）受ける前に首を振る" : undefined}
+              onChange={(e) => setText(e.target.value)}
+            />
+            {bad && <div className="gn-sheethint">そのために今週やることは？</div>}
+          </>
+        )}
+        {!isDream && level === "week" && !doneMode && (
+          <div className="gn-sheetlab">
+            <label htmlFor="gn-if">もし〜なら〜する（任意）</label>
+            <input
+              id="gn-if"
+              className="gn-sheetin"
+              aria-label="もし〜なら〜する"
+              value={ifThen}
+              onChange={(e) => setIfThen(e.target.value)}
+            />
           </div>
-        ))}
-      {!isDream && level === "week" && !doneMode && (
-        <Field label="もし〜なら〜する（任意）">
-          <input aria-label="もし〜なら〜する" value={ifThen} onChange={(e) => setIfThen(e.target.value)} />
-        </Field>
+        )}
+        {!isDream && periodic && (
+          <div className="gn-sheethint">
+            期限：{level === "week" ? fmtWeekRange(period!) : fmtMonthOnly(period!)}（自動）
+          </div>
+        )}
+      </div>
+      {!isDream && !periodic && (
+        <div className="gn-sheetcard flush">
+          <DueField
+            value={dueStr}
+            onChange={(v) => {
+              setDueY(Number(v.slice(0, 4)));
+              setDueM(Number(v.slice(5, 7)));
+            }}
+            presets={presets}
+            minYear={ty - 1}
+            maxYear={ty + 12}
+            today={today}
+          />
+          {level === "long" && (
+            <div className="gn-sheetlab in">
+              <label htmlFor="gn-label">段の名前</label>
+              <input
+                id="gn-label"
+                className="gn-sheetin"
+                aria-label="段の名前"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="高校"
+              />
+            </div>
+          )}
+        </div>
       )}
       {showSeg && (
-        <div className="formfield">
+        <div className="gn-sheetcard">
+          <div className="gn-sl first">この目標は</div>
           <Seg<Mode>
             ariaLabel="この目標をどうするか"
             value={mode}

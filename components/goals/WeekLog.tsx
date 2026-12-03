@@ -56,8 +56,8 @@ export default function WeekLog({
 
   return (
     <div className="gweek">
-      {monthGoal && <div className="gweek-month">今月：{monthGoal.text}</div>}
       <div className="gweek-card">
+        {monthGoal && <div className="gweek-month">今月：{monthGoal.text}</div>}
         {weekGoal ? (
           <>
             <div className="gweek-goal">{weekGoal.text}</div>
@@ -84,14 +84,14 @@ export default function WeekLog({
         </div>
       </div>
 
-      <h3 className="gweek-h">今日意識したこと</h3>
-      {rows.length === 0 ? (
-        <div className="gweek-none">
-          {hasFree ? "練習・試合・自主練のノートはまだありません" : "この週のノートはまだありません"}
-        </div>
-      ) : (
-        <div className="gweek-list">
-          {rows.map(({ d, n }) => {
+      <div className="gweek-list">
+        <h3 className="gweek-h">今日意識したこと</h3>
+        {rows.length === 0 ? (
+          <div className="gweek-none">
+            {hasFree ? "練習・試合・自主練のノートはまだありません" : "この週のノートはまだありません"}
+          </div>
+        ) : (
+          rows.map(({ d, n }) => {
             const focus = (n.kind === "practice" ? n.goalPre : n.focus)?.trim();
             const ach = n.kind === "practice" && typeof n.achievement === "number" ? n.achievement : undefined;
             return (
@@ -110,12 +110,12 @@ export default function WeekLog({
                 {ach != null && <span className="gweek-ach">{ach}%</span>}
               </button>
             );
-          })}
-        </div>
-      )}
+          })
+        )}
+      </div>
 
       {notes.length > 0 && (
-        <>
+        <div className="gweek-list">
           <h3 className="gweek-h">スタッフから</h3>
           {notes.map((n) => (
             <div key={n.id} className="gweek-staff">
@@ -123,14 +123,14 @@ export default function WeekLog({
               <div className="gweek-staffby">{n.by}</div>
             </div>
           ))}
-        </>
+        </div>
       )}
 
       {past.length > 0 && (
-        <>
+        <div className="gweek-list">
           <h3 className="gweek-h">先週まで</h3>
-          <div className="gweek-list">
-            {past.slice(0, 12).map((g) => (
+          {
+            past.slice(0, 12).map((g) => (
               <button key={g.id} type="button" className="gweek-row" onClick={() => onPickWeek(g.period!)}>
                 <span className="gweek-rowtx">
                   <span className="gweek-rowh">{fmtWeekRange(g.period!)}</span>
@@ -141,9 +141,9 @@ export default function WeekLog({
                 </span>
                 <IconChevronRight className="glist-chev" />
               </button>
-            ))}
-          </div>
-        </>
+            ))
+          }
+        </div>
       )}
     </div>
   );
