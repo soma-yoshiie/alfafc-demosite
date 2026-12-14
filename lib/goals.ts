@@ -5,9 +5,11 @@
  * - 週は月曜始まり（lib/dates.ts の weekStart）。日付は端末の時刻（YYYY-MM-DD の文字列）で扱う。
  */
 
-import type { NotebookEntry, Player, SchoolStage, MatchRecord } from "./types";
+import type { EventCategory, NotebookEntry, Player, SchoolStage, MatchRecord, TeamEvent, TeamGroup } from "./types";
 import { STAGE_GRADES, gradeLabel } from "./types";
 import { addDaysStr, weekStart } from "./dates";
+import { eventNoteTarget, eventPhase, eventStartKey, occursOn } from "./calendarUtils";
+import { eventTargetsPlayer } from "./groups";
 import type { ChoiceStatus, PlayerProfile } from "./profile";
 import { gradeTermLabel, ratingSum, neededSumFor, compareCards, CHOICE_STATUS_LABEL } from "./profile";
 
@@ -47,6 +49,13 @@ export interface GoalNote {
   ts: number;
 }
 
+/** goal-tab §5-1: 日ごとの記録（今日の箱）。focus＝その日に決めた「今日意識すること」、mark＝練習の後の 3 択、at＝最後に直した時刻 */
+export interface GoalDay {
+  focus?: string;
+  mark?: GoalReview;
+  at?: number;
+}
+
 export interface PlayerGoals {
   playerId: string;
   /** 大きな目標の段の表示名（無ければ学校区分の既定） */
@@ -59,6 +68,8 @@ export interface PlayerGoals {
   setupStarted?: boolean;
   /** 目標の画面の見せ方（試作の切り替え。既定 ladder） */
   view?: "ladder" | "stairs";
+  /** goal-tab §5-1: 日ごとの記録（キーは YYYY-MM-DD）。古い保存には無い */
+  days?: Record<string, GoalDay>;
   updatedAt: number;
 }
 
@@ -97,6 +108,17 @@ export function normalizeGoals(raw: unknown, playerId: string): PlayerGoals {
       typeof (n as GoalNote).text === "string" &&
       typeof (n as GoalNote).goalId === "string"
   );
+  // goal-tab §5-1: 日ごとの記録。キーが日付の形・focus は空でない文字列・mark は 3 つのどれか、だけ残す。中身の無い日は捨てる
+  const daysRaw = r.days && typeof r.days === "object" && !Array.isArray(r.days) ? (r.days as Record<string, unknown>) : {};
+  const days: Record<string, GoalDay> = {};
+  for (const [k, v] of Object.entries(daysRaw)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const focus = typeof o.focus === "string" && o.focus.trim() ? o.focus : undefined;
+    const mark = o.mark === "done" || o.mark === "half" || o.mark === "notyet" ? o.mark : undefined;
+    if (!focus && !mark) continue;
+    days[k] = { focus, mark, at: typeof o.at === "number" && isFinite(o.at) ? o.at : undefined };
+  }
   return {
     playerId,
     longLabel: typeof r.longLabel === "string" && r.longLabel ? r.longLabel : undefined,
@@ -118,6 +140,7 @@ export function normalizeGoals(raw: unknown, playerId: string): PlayerGoals {
     setupDone: r.setupDone === true ? true : undefined,
     setupStarted: r.setupStarted === true ? true : undefined,
     view: r.view === "stairs" ? "stairs" : r.view === "ladder" ? "ladder" : undefined,
+    days: Object.keys(days).length > 0 ? days : undefined,
     updatedAt: typeof r.updatedAt === "number" ? r.updatedAt : 0,
   };
 }
@@ -560,10 +583,11 @@ export function monthGoalOf(pg: PlayerGoals, ym: string): Goal | undefined {
   const w = pg.goals.filter((g) => g.level === "month" && g.period === ym && g.status !== "changed");
   return w.find((g) => g.status === "active") ?? w.find((g) => g.status === "done");
 }
-/** 見直しの印。見直しがあればその結果、無ければ「目標があって期間が過ぎている」ときだけ none、それ以外は null */
+/** 見直しの印。見直しがあればその結果。無くても「達成した」で閉じた目標は done。それ以外は「目標があって期間が過ぎている」ときだけ none、ほかは null */
 export function markOf(goal: Goal | undefined, over: boolean): GoalMark {
   if (!goal) return null;
   if (goal.review) return goal.review;
+  if (goal.status === "done") return "done";
   return over ? "none" : null;
 }
 
@@ -909,4 +933,103 @@ export function writeGrid(pg: PlayerGoals, notes: NotebookEntry[], playerId: str
     }));
     return { monday, mark: markOf(weekGoalOf(pg, monday), monday < cur), days };
   });
+}
+
+
+/* ===================== 目標のタブ（goal-tab §5-2） ===================== */
+/*
+ * 先週の見直し・月の週の数え方・今日の箱の候補など。どれも引数だけから計算する（今日は today: string）。
+ * 今ある関数の中身は変えない（weeksOverlappingMonth・monthWeekCells は残す。使わなくなった物も消さない）。
+ */
+
+/** 先週の見直しがまだの目標（ちょうど先週の目標が active で review が無い）。無ければ undefined */
+export function weekReviewDue(pg: PlayerGoals, today: string): Goal | undefined {
+  const g = weekGoalOf(pg, addDaysStr(weekStart(today), -7));
+  return g && g.status === "active" && !g.review ? g : undefined;
+}
+/** 先月の見直しがまだの目標（先月の目標が active で review が無い）。無ければ undefined */
+export function monthReviewDue(pg: PlayerGoals, today: string): Goal | undefined {
+  const g = monthGoalOf(pg, prevMonthOf(monthOf(today)));
+  return g && g.status === "active" && !g.review ? g : undefined;
+}
+
+/** その週の木曜の月（YYYY-MM）。週は、日数の多い方の月に入れる */
+export function weekMonthOf(monday: string): string {
+  return monthOf(addDaysStr(monday, 3));
+}
+/** 木曜がその月にある週の月曜（4 つか 5 つ）。月をまたぐ週が 2 つの月に出ない */
+export function weeksOfMonth(ym: string): string[] {
+  const end = monthEnd(ym);
+  const out: string[] = [];
+  for (let m = addDaysStr(weekStart(`${ym}-01`), -7); m <= end; m = addDaysStr(m, 7)) {
+    if (weekMonthOf(m) === ym) out.push(m);
+  }
+  return out;
+}
+/** weeksOfMonth の升。ym が今日の月で今週がその並びに無ければ（月の変わり目）、今週を足す */
+export function weekCellsOf(pg: PlayerGoals, ym: string, today: string): WeekCell[] {
+  const cur = weekStart(today);
+  const mondays = weeksOfMonth(ym);
+  if (ym === monthOf(today) && !mondays.includes(cur)) mondays.push(cur);
+  mondays.sort();
+  return mondays.map((monday) => {
+    const goal = weekGoalOf(pg, monday);
+    const [, m, d] = ymd(monday);
+    return { monday, label: `${m}/${d}`, now: monday === cur, past: monday < cur, goal, mark: markOf(goal, monday < cur) };
+  });
+}
+/** 「できた週 x / y」：升のうち、過ぎた週で目標のある週の数（total）と、そのうち見直しが「できた」の数（done） */
+export function monthWeekScore(pg: PlayerGoals, ym: string, today: string): { done: number; total: number } {
+  const cells = weekCellsOf(pg, ym, today).filter((c) => c.past && c.goal);
+  return { total: cells.length, done: cells.filter((c) => c.mark === "done").length };
+}
+/** その週の 7 日の、今日の箱の 3 択の数 */
+export function dayMarkCounts(pg: PlayerGoals, monday: string): { done: number; half: number; notyet: number } {
+  const out = { done: 0, half: 0, notyet: 0 };
+  for (let i = 0; i < 7; i++) {
+    const m = pg.days?.[addDaysStr(monday, i)]?.mark;
+    if (m) out[m] += 1;
+  }
+  return out;
+}
+/**
+ * 今日の箱の候補の文。今週の月曜から昨日までを新しい順に見て、その日のノートの「今日意識したこと」→
+ * 無ければ days[日].focus の、最初に見つかった文（from:"prev"）。見つからなければ今週の目標の文（from:"week"）。
+ * 見つかった文が今週の目標と同じなら from:"week"。今週の目標も無ければ none
+ */
+export function focusCandidate(
+  pg: PlayerGoals,
+  notes: NotebookEntry[],
+  playerId: string,
+  today: string
+): { text: string; from: "prev" | "week" | "none"; date?: string } {
+  const mon = weekStart(today);
+  const wg = weekGoalOf(pg, mon);
+  const wtext = (wg?.text ?? "").trim();
+  const days = weekDays(notes, playerId, mon)
+    .filter((d) => d.date < today)
+    .reverse();
+  for (const d of days) {
+    const t = (d.focus || pg.days?.[d.date]?.focus || "").trim();
+    if (!t) continue;
+    return t === wtext ? { text: t, from: "week" } : { text: t, from: "prev", date: d.date };
+  }
+  return wtext ? { text: wtext, from: "week" } : { text: "", from: "none" };
+}
+/** その日にかかる・その選手が対象・ノートの対象の種類の予定を、開始の順に */
+export function todayEventsFor(
+  events: TeamEvent[],
+  player: Player | undefined,
+  groups: TeamGroup[],
+  cats: EventCategory[],
+  ymdStr: string
+): TeamEvent[] {
+  return events
+    .filter((e) => occursOn(e, ymdStr) && (!player || eventTargetsPlayer(e, player, groups)) && eventNoteTarget(e, cats))
+    .sort((a, b) => (eventStartKey(a) < eventStartKey(b) ? -1 : eventStartKey(a) > eventStartKey(b) ? 1 : 0));
+}
+
+/** 今日の箱：予定があって、開始の時刻を過ぎたか（終日・時刻なしは 0:00 から。予定が無ければ false） */
+export function todayStarted(ev: TeamEvent | undefined, now: Date): boolean {
+  return !!ev && eventPhase(ev, now) !== "before";
 }

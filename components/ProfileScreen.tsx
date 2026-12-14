@@ -6,14 +6,14 @@ import { useConsoleSubnav } from "./ConsoleShell";
 import type { ConsoleSubnav } from "./ConsoleShell";
 import { MobileHeader } from "./MobileHeader";
 import { E } from "./Emoji";
-import { IconFlag, IconUser } from "./icons";
+import { IconFlag, IconTarget, IconUser } from "./icons";
 import PlayerHub from "./PlayerHub";
-import { HUB_SECTIONS, HubEmpty, usePc } from "./hub/common";
+import { hubSectionsFor, HubEmpty, usePc } from "./hub/common";
 import type { HubSection } from "./hub/common";
 
 /**
- * 選手の「プロフィール」画面（player-hub §2-2）。下部タブ（スマホ・右から2番目）とPCレールの
- * 「プロフィール」の遷移先。自分の個人ページ（PlayerHub viewer="player"）を出す。
+ * 選手の「マイページ」画面（player-hub §2-2。内部の名前 "profile" は変えない。goal-tab §2-2 で表示名だけ「プロフィール」→「マイページ」）。
+ * 下部タブ（スマホ・右から2番目）とPCレールの「マイページ」の遷移先。自分の個人ページ（PlayerHub viewer="player"）を出す。
  * - スマホ：MobileHeader（戻るは出さない。タブ直下の画面）の下に PlayerHub nav="inline"
  *   （ヘッダーカード → 横スクロールのチップ列 → セクション）。
  * - PC：レール直下にセクションのサブナビ（useConsoleSubnav。チーム運営と同じ仕組み）を出し、PlayerHub nav="external"
@@ -28,12 +28,13 @@ const SUBNAV_ICON: Record<HubSection, React.ReactNode> = {
   fitness: <E n="run" />,
   exams: <E n="pencil" />,
   grades: <E n="clipboard" />,
-  career: <E n="target" />,
+  // goal-tab §7-2: 進路の的は、左の列の「目標」と同じ形になるので旗にする
+  career: <IconFlag />,
   injuries: <E n="bandage" />,
   activity: <E n="calendar" />,
   report: <E n="doc" />,
-  // goals §5: 進路がすでに的の線画なので、目標は旗にする（並んだサブナビで見分けがつくように）
-  goals: <IconFlag />,
+  // goal-tab §2-5: 本人のマイページに「目標」は出ない（hubSectionsFor）。型をそろえるためだけの置き物
+  goals: <IconTarget />,
 };
 
 export default function ProfileScreen() {
@@ -48,7 +49,7 @@ export default function ProfileScreen() {
       pc
         ? {
             anchor: "profile" as const,
-            items: HUB_SECTIONS.map((s) => ({
+            items: hubSectionsFor("player").map((s) => ({
               key: s.key,
               label: s.label,
               icon: SUBNAV_ICON[s.key],
@@ -67,12 +68,12 @@ export default function ProfileScreen() {
         // 左にレール(.conrail)があるため「‹ ホーム」は不要（設定画面と同じ）
         <header>
           <div className="brand">
-            <div className="logo">プロフィール</div>
+            <div className="logo">マイページ</div>
           </div>
         </header>
       ) : (
-        // 下部タブ「プロフィール」の直下画面のため戻るは出さない。右のヘッダーアクションも無い
-        <MobileHeader title="プロフィール" />
+        // 下部タブ「マイページ」の直下画面のため戻るは出さない。右のヘッダーアクションも無い
+        <MobileHeader title="マイページ" />
       )}
       <div className="scroll">
         {playerId ? (

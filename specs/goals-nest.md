@@ -4,6 +4,8 @@
 
 見た目の参考（リポジトリの外。実装の間だけ使う）：`~/.claude/alfa-verify-tools/p49/ref/`（`gk1_now.png`＝開いた直後、`gk1_all.png`＝枠を全部開いたとき、`gk1_all.html`＝その HTML と CSS。寸法はここから読む）。
 
+**2026-12-14 の追記**：1 画面目の入れ子の枠（§2 の `GoalNest.tsx`）・はじめての設定（§4-2）・今週のノートと一覧（§4-4）は、`goal-tab.md`（選手の下部タブ「目標」・額縁）で置き換えた（`GoalNest.tsx`・`GoalSetup.tsx`・`WeekLog.tsx`・`GoalList.tsx`・`GoalOverlay.tsx` は消した）。今も生きているのは、数字の区画（§3）・月を選ぶ部品と直すシートの白い面（§4-1）・区切りの升と見直しの印の形（§2-3）・今ある記録から数字を読む決まり（§2-4）。「11 月の N 週」の数え方（§10 の 5。1 日でも重なる週）は、週を木曜のある月に入れる数え方に替えた（`goal-tab.md` §5-2。2026 年 11 月は 4 週）。「達成度」の呼び名は「手ごたえ」に替えた。
+
 ## 0. 範囲
 
 - 触るもの：`components/goals/`（`GoalNest.tsx`・`GoalData.tsx`・`MonthPicker.tsx` を新しく作る。`GoalBoard.tsx`・`GoalEditSheet.tsx`・`GoalSetup.tsx`・`WeekReview.tsx`・`WeekLog.tsx`・`GoalList.tsx` を直す。`GoalLadder.tsx`・`GoalStairs.tsx` は消す）、`lib/goals.ts`（純粋な関数を足す。今ある関数は変えない）、`lib/sampleGoals.ts`・`components/BoardProvider.tsx` の `sampleNotebook()`（デモを 9 週ぶんに）、`app/globals.css`（目標の区画。基底）。

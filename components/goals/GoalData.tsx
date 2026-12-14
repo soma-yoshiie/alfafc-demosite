@@ -2,13 +2,14 @@
 
 import React from "react";
 import { useGoalData } from "./useGoalData";
-import { GoalMarkIcon, goalMarkLabel } from "./GoalNest";
+import { GoalMarkIcon, goalMarkLabel } from "./goalParts";
+import { IconChevronRight } from "../icons";
 import { useWidth } from "../ProfileCharts";
 import { achievementTrend, dreamStats, weeklyAchievement, writeGrid } from "@/lib/goals";
 import type { WeekAchievement, WriteRow } from "@/lib/goals";
 
 /**
- * 数字の区画（specs/goals-nest.md §3）：入れ子の枠の下の白い面 3 枚。積み上げ・達成度の動き（週の平均）・書いた日（9 週）。
+ * 数字の区画（specs/goals-nest.md §3・goal-tab §3-7）：額縁の下の白い面 3 枚。手ごたえの動き（週の平均）・書いた日（9 週）・積み上げ。
  * 週の目標が 1 つも無いときは 3 枚とも出さない。数字はどれも本人の過去の値だけ。
  */
 
@@ -24,61 +25,37 @@ const rowLabel = (r: WriteRow) => {
   return [
     `${md(r.monday)} の週`,
     `書いた日 ${written} 日`,
-    ...(high > 0 ? [`達成度 70% 以上 ${high} 日`] : []),
+    ...(high > 0 ? [`手ごたえ 70% 以上 ${high} 日`] : []),
     ...(mark ? [`見直し：${mark}`] : []),
   ].join("、");
 };
-const LEGEND = { 1: "書いた", 2: "今日意識したことも", 3: "達成度 70% 以上" } as const;
+const LEGEND = { 1: "書いた", 2: "今日意識したことも", 3: "手ごたえ 70% 以上" } as const;
 const WD = ["月", "火", "水", "木", "金", "土", "日"];
 
-export default function GoalData({ playerId }: { playerId: string }) {
-  const { board, pg, today } = useGoalData(playerId);
+export default function GoalData({ playerId, onPickWeek }: { playerId: string; onPickWeek?: (monday: string) => void }) {
+  const { board, pg, today, monday } = useGoalData(playerId);
   const dst = dreamStats(pg, board.notebook, playerId, today);
   if (!dst) return null;
   const series = weeklyAchievement(board.notebook, playerId, today, 9);
   const trend = achievementTrend(series);
   const withValue = series.filter((s) => s.avg != null).length;
   const grid = writeGrid(pg, board.notebook, playerId, today, 9);
+  // goal-tab R-12: 今週より前の、週の目標のあるいちばん新しい週（過去の週を開く 2 つ目の入り口）
+  const lastWeek = pg.goals
+    .filter((g) => g.level === "week" && !!g.period && g.status !== "changed" && (g.period as string) < monday)
+    .map((g) => g.period as string)
+    .sort()
+    .pop();
 
   return (
     <div className="gn-datawrap">
-      <section className="gn-panel" aria-label="積み上げ">
+      <section className="gn-panel" aria-label="手ごたえの動き">
         <div className="gn-ph">
-          <span>積み上げ</span>
-          <span className="gn-pr">{md(dst.since)} から</span>
-        </div>
-        <div className="gn-data first">
-          <div className="gn-d">
-            <div className="gn-dl">ノート</div>
-            <div className="gn-dv">
-              <span className="gn-num">{dst.notes}</span>
-              <span className="gn-unit">件</span>
-            </div>
-          </div>
-          <div className="gn-d">
-            <div className="gn-dl">意識した日</div>
-            <div className="gn-dv">
-              <span className="gn-num">{dst.focusDays}</span>
-              <span className="gn-unit">日</span>
-            </div>
-          </div>
-          <div className="gn-d">
-            <div className="gn-dl">見直した週</div>
-            <div className="gn-dv">
-              <span className="gn-num">{dst.reviewedWeeks}</span>
-              <span className="gn-unit">週</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="gn-panel" aria-label="達成度の動き">
-        <div className="gn-ph">
-          <span>達成度の動き（週の平均）</span>
+          <span>手ごたえの動き（週の平均）</span>
           {trend && <span className="gn-pr gn-pill">{trend}</span>}
         </div>
         {withValue < 2 ? (
-          <p className="gn-pnote">練習ノートに達成度を付けると、ここに動きが出ます</p>
+          <p className="gn-pnote">練習ノートに手ごたえを付けると、ここに動きが出ます</p>
         ) : (
           <>
             <Line series={series} />
@@ -120,7 +97,43 @@ export default function GoalData({ playerId }: { playerId: string }) {
             </li>
           ))}
         </ul>
-        <div className="gn-pnote">右の印は、その週の見直し</div>
+        {grid.some((r) => r.mark != null) && <div className="gn-pnote">右の印は、その週の見直し</div>}
+        {onPickWeek && lastWeek && (
+          <button type="button" className="gl-link" onClick={() => onPickWeek(lastWeek)}>
+            これまでの週を見る
+            <IconChevronRight aria-hidden="true" />
+          </button>
+        )}
+      </section>
+
+      <section className="gn-panel" aria-label="積み上げ">
+        <div className="gn-ph">
+          <span>積み上げ</span>
+          <span className="gn-pr">{md(dst.since)} から</span>
+        </div>
+        <div className="gn-data first">
+          <div className="gn-d">
+            <div className="gn-dl">ノート</div>
+            <div className="gn-dv">
+              <span className="gn-num">{dst.notes}</span>
+              <span className="gn-unit">件</span>
+            </div>
+          </div>
+          <div className="gn-d">
+            <div className="gn-dl">意識した日</div>
+            <div className="gn-dv">
+              <span className="gn-num">{dst.focusDays}</span>
+              <span className="gn-unit">日</span>
+            </div>
+          </div>
+          <div className="gn-d">
+            <div className="gn-dl">見直した週</div>
+            <div className="gn-dv">
+              <span className="gn-num">{dst.reviewedWeeks}</span>
+              <span className="gn-unit">週</span>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   );
@@ -155,7 +168,7 @@ function Line({ series }: { series: WeekAchievement[] }) {
         height={H}
         viewBox={`0 0 ${w} ${H}`}
         role="img"
-        aria-label={`週ごとの達成度の平均。${first ? `${first.avg}%` : ""}から${last ? `${last.avg}%` : ""}`}
+        aria-label={`週ごとの手ごたえの平均。${first ? `${first.avg}%` : ""}から${last ? `${last.avg}%` : ""}`}
       >
         {[0, 50, 100].map((g) => (
           <g key={g}>

@@ -93,6 +93,14 @@ export const HUB_SECTIONS: { key: HubSection; label: string }[] = [
   { key: "goals", label: "目標" },
 ];
 
+/**
+ * goal-tab §2-5: 見る人ごとのメニュー。本人（選手）のマイページには「目標」を出さない（目標は下部タブ・レールの「目標」へ移った。9 個）。
+ * スタッフが見る個人ページは今までどおり 10 個
+ */
+export function hubSectionsFor(viewer: HubViewer): { key: HubSection; label: string }[] {
+  return viewer === "player" ? HUB_SECTIONS.filter((s) => s.key !== "goals") : HUB_SECTIONS;
+}
+
 /** 各セクションが受け取る値。PlayerHub が最新の Player・プロフィール・年齢などを計算して渡す */
 export interface HubSectionProps {
   /** 最新の Player（board.state.players から） */

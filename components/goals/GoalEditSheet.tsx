@@ -4,7 +4,18 @@ import React, { useState } from "react";
 import { HubSheet, Seg, SheetDelete, SheetSave } from "../hub/common";
 import { DueField } from "./MonthPicker";
 import type { MonthPreset } from "./MonthPicker";
+import { ExampleChips } from "./goalParts";
 import { useGoalData } from "./useGoalData";
+import {
+  DREAM_EXAMPLES,
+  LONG_EXAMPLES,
+  MONTH_EXAMPLES,
+  WEEK_EXAMPLES,
+  WEEK_EXAMPLE_AREAS,
+  YEAR_EXAMPLES,
+  weekExamplesFor,
+} from "@/lib/goalTemplates";
+import type { WeekExampleArea } from "@/lib/goalTemplates";
 import { addDaysStr, weekStart } from "@/lib/dates";
 import {
   LEVEL_LABEL,
@@ -24,9 +35,10 @@ import type { Goal, GoalLevel } from "@/lib/goals";
 import type { GoalInput } from "../GoalsProvider";
 
 /**
- * 直すシート（specs/goals.md §2-3。見た目は specs/goals-nest.md §4-1：白い面に載せ、期限は月を選ぶ部品）。
- * 今のプロフィールの編集と同じ HubSheet。上から：目標（文）→ 期限（大きな目標は、その下に段の名前）→
- * 3 つの選択（今ある目標のときだけ）→「保存」。夢は進路の将来の目標を直す。
+ * 直すシート（goal-tab §4-4。もとは goals.md §2-3・goals-nest.md §4-1：白い面に載せ、期限は月を選ぶ部品）。
+ * 今のプロフィールの編集と同じ HubSheet。上から：「続ける｜変える｜達成した」（今ある続けている目標のときだけ）→ 目標（文）→
+ * （今週）もし〜なら〜する → 例のチップ（今週は「ほかの例」も）→ 期限（大きな目標は、その下に段の名前）→「決める」。
+ * 夢は進路の将来の目標を直す。保存の分かれ方（続ける＝上書き・変える・達成した）は変えていない。
  */
 
 export type GoalEditTarget = { kind: "dream" } | { kind: "goal"; level: GoalLevel; goal?: Goal };
@@ -102,6 +114,9 @@ export default function GoalEditSheet({
             { label: "1 年後", value: afterMonths(12) },
           ];
 
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [area, setArea] = useState<WeekExampleArea>("attack");
+
   const baseLabel = isDream
     ? "夢"
     : level === "long"
@@ -109,7 +124,11 @@ export default function GoalEditSheet({
       : level === "mid"
         ? "そのため"
         : LEVEL_LABEL[level];
-  const title = isDream ? "夢" : `${baseLabel}の目標`;
+  const title = isDream
+    ? curDream
+      ? "夢を直す"
+      : "夢を書く"
+    : `${baseLabel}の目標${existing ? "を直す" : "を決める"}`;
 
   const orderForNew = (): number => {
     if (level === "mid") return Math.max(-1, ...midGoals(pg).map((g) => g.order)) + 1;
@@ -173,12 +192,79 @@ export default function GoalEditSheet({
     }
   };
 
+  const examples = isDream
+    ? DREAM_EXAMPLES
+    : level === "week"
+      ? weekExamplesFor(player?.position)
+      : level === "month"
+        ? MONTH_EXAMPLES
+        : level === "year"
+          ? YEAR_EXAMPLES
+          : level === "long"
+            ? LONG_EXAMPLES
+            : [];
+
   const showSeg = existing && !isDream && goal!.status === "active";
   const doneMode = showSeg && mode === "done";
   const bad = periodic && BAD_END.test(text);
+  const putExample = (x: string) => (doneMode ? setNextText(x) : setText(x));
+  const chips = (
+    <>
+      <ExampleChips items={examples} onPick={putExample} />
+      {level === "week" && !isDream && (
+        <>
+          <button
+            type="button"
+            className="gn-sheetmore"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+          >
+            ほかの例
+          </button>
+          {moreOpen && (
+            <div className="gn-sheetex">
+              <Seg<WeekExampleArea>
+                ariaLabel="例の分野"
+                value={area}
+                onChange={(v) => v && setArea(v)}
+                options={WEEK_EXAMPLE_AREAS.map((a) => ({ value: a.key, label: a.label }))}
+              />
+              {WEEK_EXAMPLES[area].map((x) => (
+                <button
+                  key={x}
+                  type="button"
+                  className="gn-sheetexrow"
+                  onClick={() => {
+                    putExample(x);
+                    setMoreOpen(false);
+                  }}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
 
   return (
     <HubSheet title={title} onClose={onClose}>
+      {showSeg && (
+        <div className="gn-sheetcard">
+          <Seg<Mode>
+            ariaLabel="この目標をどうするか"
+            value={mode}
+            onChange={(v) => v && setMode(v)}
+            options={[
+              { value: "keep", label: "続ける" },
+              { value: "change", label: "変える" },
+              { value: "done", label: "達成した" },
+            ]}
+          />
+        </div>
+      )}
       <div className="gn-sheetcard">
         {isDream ? (
           <>
@@ -232,6 +318,7 @@ export default function GoalEditSheet({
             期限：{level === "week" ? fmtWeekRange(period!) : fmtMonthOnly(period!)}（自動）
           </div>
         )}
+        {chips}
       </div>
       {!isDream && !periodic && (
         <div className="gn-sheetcard flush">
@@ -261,22 +348,7 @@ export default function GoalEditSheet({
           )}
         </div>
       )}
-      {showSeg && (
-        <div className="gn-sheetcard">
-          <div className="gn-sl first">この目標は</div>
-          <Seg<Mode>
-            ariaLabel="この目標をどうするか"
-            value={mode}
-            onChange={(v) => v && setMode(v)}
-            options={[
-              { value: "keep", label: "続ける" },
-              { value: "change", label: "変える" },
-              { value: "done", label: "達成した" },
-            ]}
-          />
-        </div>
-      )}
-      <SheetSave onClick={save} />
+      <SheetSave onClick={save} label="決める" />
       {canDelete && <SheetDelete onClick={del} label="この目標を消す" />}
     </HubSheet>
   );

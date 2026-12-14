@@ -973,6 +973,8 @@ export type ScreenName =
   | "other"
   /** 選手の「プロフィール」（個人ページ。player-hub §2-2）。選手だけの画面：下部タブ右から2番目・PCレール */
   | "profile"
+  /** 選手の「目標」（goal-tab §2-1）。選手だけの下部タブ・PC レールの画面。スタッフが来たらホームへ戻す */
+  | "goals"
   /** 練習試合（相手探し・申し込み・チャットでの調整。スタッフだけ。matchup-demo §1）。「その他」の中の画面 */
   | "matchup";
 
@@ -982,6 +984,8 @@ export interface NoteIntent {
   noteId?: string;
   eventId?: string;
   playerId?: string;
+  /** goal-tab §6-1: 目標の画面から書きに行く（選手だけ）。今日その種類のノートがあれば詳細、無ければ作成フォーム（focus を前もって入れる） */
+  write?: { kind: "practice" | "match"; focus?: string };
 }
 
 interface BoardContextValue {

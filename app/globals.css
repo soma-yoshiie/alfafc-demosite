@@ -12678,7 +12678,7 @@ body:has(.mhead) .noteapp .canvaschip {
 }
 .mtab-item {
   flex: 1;
-  /* player-hub §2-2: ボタン既定の横 padding(6px)だと「プロフィール」(12px×6文字)の最小幅が等分(390px÷5=78px)を
+  /* player-hub §2-2: ボタン既定の横 padding(6px)だと「マイページ」(12px×5文字)の最小幅が等分(390px÷選手 6 つ=65px)を
      超えて、そのタブだけ広がる。等分を保つため padding を詰め、最小幅の下限を外す */
   min-width: 0;
   padding: 0 1px;
@@ -12692,7 +12692,7 @@ body:has(.mhead) .noteapp .canvaschip {
   background: none;
   color: var(--mut);
   font-family: var(--font-ui);
-  /* player-hub §2-2: 選手のタブが5つ（「プロフィール」6文字）になるため折り返さない。
+  /* player-hub §2-2・goal-tab §2-2: 選手のタブが6つ（「マイページ」5文字）になるため折り返さない。
      390px 幅では 12px、360px 以下だけ 11px に落ちる（下部タブのラベルだけの例外。新しい @media は作らない） */
   font-size: clamp(11px, 3.2vw, 12px);
   white-space: nowrap;
@@ -28133,6 +28133,69 @@ body:has(.mhead) .figed-canvas {
 .noteapp .noteform .formgroup .formfield input[type="range"] {
   margin: 4px 0 0;
 }
+/* ===== goal-tab §6: 手ごたえのつまみ（空から）。空の間は丸を見せず、右の値は「未入力」。値がある時は文字のボタン「外す」（当たり 44px） ===== */
+.noteapp .noteform .formgroup .formfield input[type="range"].ach-empty {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.noteapp .noteform input[type="range"].ach-empty::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--outline-strong);
+}
+.noteapp .noteform input[type="range"].ach-empty::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0;
+  height: 0;
+  border: 0;
+  background: transparent;
+}
+.noteapp .noteform input[type="range"].ach-empty::-moz-range-track {
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--outline-strong);
+}
+.noteapp .noteform input[type="range"].ach-empty::-moz-range-thumb {
+  width: 0;
+  height: 0;
+  border: 0;
+  background: transparent;
+}
+.noteapp .noteform .ach-wrap {
+  position: relative;
+}
+.noteapp .noteform .ach-wrap input[type="range"].ach-empty {
+  pointer-events: none;
+}
+.noteapp .noteform .ach-tap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  cursor: pointer;
+}
+.noteapp .fieldval .ach-clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -14px 0 -14px 4px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
 /* ラベルの行：右端に日付（練習・自主練）か達成度の数字 */
 .noteapp .fieldhead {
   display: flex;
@@ -28326,49 +28389,6 @@ body:has(.mhead) .figed-canvas {
 }
 
 /* ===== goals §2-1・§5・§7: 目標の画面の入れ物（.gb 系）と入れ子の枠・ホームの目標カードが使う共通の部品（.gl 系の残り）。基底＝スマホと PC の両方 ===== */
-/* 上の帯（戻る・題名・鉛筆）。重ね表示ではいちばん上の帯、プロフィールの区画では 2 つ目以降の画面にだけ出る */
-.gb-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 0 8px;
-  background: var(--surface-lowest);
-  border-bottom: 1px solid var(--outline);
-  box-sizing: border-box;
-}
-.gb-section > .gb-head {
-  margin-bottom: 4px;
-  padding: 0;
-  background: none;
-  border: 0;
-}
-.gb-back {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: none;
-  color: var(--ink);
-  cursor: pointer;
-}
-.gb-back svg {
-  width: 22px;
-  height: 22px;
-}
-.gb-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 700;
-}
-.gb-overlay .gb-body {
-  padding: 12px 16px 24px;
-}
 .gb-section > .phubh {
   margin-bottom: 8px;
 }
@@ -28527,220 +28547,13 @@ body:has(.mhead) .figed-canvas {
 .gb-section .gb-body {
   max-width: 600px;
 }
-/* ===== goals §2-2〜2-5・§3・§5: 途中の入口（.gb-resume）・一覧（.glist 系）・見直し（.greview 系）・今週のノート（.gweek 系）・はじめての設定（.gsetup 系）・スタッフの入力（.gstaff 系）。基底 ===== */
-.gb-resume {
-  box-sizing: border-box;
-  min-height: 52px;
-  padding: 0 16px;
-  margin-bottom: 12px;
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-  background: var(--surface-lowest);
-}
-
-/* 一覧：設定のグループ化リストと同じ形の行を白いカード 1 枚に */
-.glist-card {
-  overflow: hidden;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-.glist-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 56px;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 8px 16px;
-  border: 0;
-  border-bottom: 1px solid var(--outline);
-  background: none;
-  font-family: var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-.glist-row:last-child {
-  border-bottom: 0;
-}
-.glist-row:active {
-  background: var(--surface-low);
-}
-/* 読むだけの行（重ね表示の中の成績の目標） */
-.glist-row.static,
-.glist-row.static:active {
-  background: none;
-  cursor: default;
-}
-.glist-tx {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.glist-label {
-  font-size: var(--fs-label);
-  line-height: 18px;
-  color: var(--mut);
-}
-.glist-text {
-  font-size: var(--fs-title-s);
-  line-height: 1.5;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.glist-text.none {
-  color: var(--mut);
-}
-.glist-due {
-  flex: none;
-  max-width: 40%;
-  font-size: var(--fs-label);
-  color: var(--mut);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.glist-chev {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--mut);
-}
-.glist-adds {
-  padding: 4px 16px 8px;
-}
+/* ===== goals §2-2〜2-5・§3・§5（goal-tab §4 で掃除）: 見直しの器（.greview）・スタッフの入力（.gstaff 系）。基底 ===== */
 
 /* 週と月の見直し */
 .greview {
   min-width: 0;
 }
-.gweek-month {
-  margin: 0 0 8px;
-  font-size: var(--fs-label);
-  color: var(--mut);
-  overflow-wrap: anywhere;
-}
-.gweek-card {
-  padding: 16px;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-.gweek-goal {
-  font-size: var(--fs-title);
-  font-weight: 700;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.gweek-goal.none {
-  color: var(--mut);
-  font-weight: 400;
-}
-.gweek-due,
-.gweek-if {
-  margin-top: 4px;
-  font-size: var(--fs-label);
-  color: var(--mut);
-  overflow-wrap: anywhere;
-}
-.gweek-if b {
-  font-weight: 700;
-  color: var(--ink);
-}
-.gweek-days {
-  margin-top: 12px;
-}
-.gweek-h {
-  margin: 0;
-  padding: 16px 16px 4px;
-  font-size: var(--fs-label);
-  font-weight: 700;
-  color: var(--mut);
-}
-.gweek-list {
-  margin-top: 12px;
-  overflow: hidden;
-  background: var(--surface-lowest);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-}
-.gweek-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 56px;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 12px 16px;
-  border: 0;
-  border-bottom: 1px solid var(--outline);
-  background: none;
-  font-family: var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-.gweek-row:last-child {
-  border-bottom: 0;
-}
-.gweek-rowtx {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.gweek-rowh {
-  font-size: var(--fs-label);
-  line-height: 18px;
-  color: var(--mut);
-}
-.gweek-rowt {
-  font-size: var(--fs-title-s);
-  line-height: 1.5;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.gweek-rowt.none {
-  color: var(--mut);
-}
-.gweek-ach {
-  flex: none;
-  align-self: flex-start;
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.gweek-none {
-  font-size: var(--fs-body);
-  color: var(--mut);
-  margin: 0;
-  padding: 4px 16px 16px;
-}
-.gweek-staff {
-  padding: 12px 16px;
-  border-top: 1px solid var(--outline);
-}
-.gweek-staff:first-of-type {
-  border-top: 0;
-}
-.gweek-stafft {
-  font-size: var(--fs-title-s);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.gweek-staffby {
-  margin-top: 4px;
-  font-size: var(--fs-label);
-  color: var(--mut);
-}
 
-/* はじめての設定 */
-.gsetup {
-  min-width: 0;
-}
 .gstaff-form {
   display: flex;
   gap: 8px;
@@ -28764,58 +28577,7 @@ body:has(.mhead) .figed-canvas {
   margin: 0 4px;
 }
 
-/* ===== goals §4・§7: どこからでも開く目標の画面（.goalov）・ノートの今週の目標の帯（.goalband）・ホームの目標カード（.hp-goals の中身）。基底＝スマホと PC の両方 ===== */
-/* 重ね表示：基底は PC（中央のパネル・幅 520px・暗幕つき）。スマホ（.m）は下部タブの上までの全面で、下部タブは見えたまま */
-.goalov {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  box-sizing: border-box;
-  background: rgba(21, 35, 60, 0.4);
-}
-.goalov-panel {
-  display: flex;
-  flex-direction: column;
-  width: 520px;
-  max-width: 100%;
-  max-height: min(86dvh, 820px);
-  background: var(--surface);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-  /* 開いたときにフォーカスを受けるが、パネル自体には輪郭を出さない */
-  outline: none;
-}
-.goalov-panel > .gb {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.goalov-panel .gb-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
-.goalov.m {
-  bottom: calc(56px + env(safe-area-inset-bottom));
-  padding: env(safe-area-inset-top) 0 0;
-  background: none;
-  align-items: stretch;
-}
-.goalov.m .goalov-panel {
-  width: 100%;
-  max-width: none;
-  max-height: none;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-}
-
+/* ===== goals §4・§7: ノートの今週の目標の帯（.goalband）・ホームの目標カード（.hp-goals の中身）。基底＝スマホと PC の両方 ===== */
 /* ノートの今週の目標の帯 */
 .goalband {
   display: flex;
@@ -28930,106 +28692,6 @@ body:has(.mhead) .figed-canvas {
 .gn {
   min-width: 0;
 }
-/* 夢の面：紺のベタ（ホームのヒーローの濃い側と同じ値。グラデーションにしない） */
-.gn-dream {
-  box-sizing: border-box;
-  margin-bottom: 12px;
-  padding: 16px;
-  border-radius: var(--r-lg);
-  background: #0b1f4d;
-  color: var(--surface-lowest);
-}
-.gn-dk {
-  font-size: var(--fs-label);
-  color: rgba(255, 255, 255, 0.72);
-}
-.gn-dt {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-ui);
-  font-size: var(--fs-headline);
-  font-weight: 700;
-  line-height: 1.45;
-  color: var(--surface-lowest);
-  text-align: left;
-  overflow-wrap: anywhere;
-  word-break: auto-phrase;
-}
-button.gn-dt {
-  cursor: pointer;
-}
-.gn-dt.mut {
-  font-size: var(--fs-body);
-  font-weight: 400;
-  color: rgba(255, 255, 255, 0.72);
-}
-.gn-dline {
-  margin-top: 4px;
-  font-size: var(--fs-label);
-  color: rgba(255, 255, 255, 0.72);
-}
-/* 枠 */
-.gn-f {
-  position: relative;
-  box-sizing: border-box;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--outline);
-  border-radius: var(--r-lg);
-  background: var(--surface-lowest);
-}
-.gn > .gn-f {
-  margin-bottom: 12px;
-}
-.gn-f .gn-f {
-  margin-top: 14px;
-}
-.gn-f.lv-year {
-  background: var(--surface-low);
-}
-.gn-f.lv-week {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-}
-/* 親の区切りの「今」の升を指す小さな山（菱形の上半分。地と線は枠と同じ） */
-.gn-n {
-  position: absolute;
-  top: -7px;
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  transform: rotate(45deg);
-  background: inherit;
-  border-left: 1px solid;
-  border-top: 1px solid;
-  border-color: inherit;
-  clip-path: polygon(0 0, 100% 0, 0 100%);
-  pointer-events: none;
-}
-.gn-h {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 24px;
-  box-sizing: border-box;
-}
-button.gn-h {
-  min-height: 44px;
-  margin: -10px 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-ui);
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 .gn-pill {
   display: inline-flex;
   align-items: center;
@@ -29045,11 +28707,6 @@ button.gn-h {
 .gn-pill.on {
   background: var(--accent);
   color: var(--surface-lowest);
-}
-.gn-period {
-  font-size: var(--fs-label);
-  color: var(--mut);
-  white-space: nowrap;
 }
 .gn-left {
   margin-left: auto;
@@ -29074,67 +28731,15 @@ button.gn-h {
 .gn-chev.open {
   transform: rotate(-90deg);
 }
-/* 「あと N 日」が無い頭の行（目標がまだ無い・期限が過ぎた）でも、開閉の印は右端に置く */
-.gn-period + .gn-chev {
-  margin-left: auto;
-}
 /* 目標の文 */
 .gn-g {
   min-width: 0;
-}
-.gn-t {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: var(--font-ui);
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  line-height: 1.45;
-  color: var(--ink);
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-button.gn-t {
-  min-height: 44px;
-  margin: -6px 0;
-  cursor: pointer;
-}
-div.gn-t {
-  margin-top: 6px;
-}
-.gn-t.wk {
-  font-size: var(--fs-title);
-}
-button.gn-t.sel {
-  margin: 6px 0 4px;
-  padding: 0 8px;
-}
-.gn-t.sel {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
-  border-radius: var(--r-md);
 }
 .gn-sub {
   margin-top: 2px;
   font-size: var(--fs-label);
   line-height: 1.4;
   color: var(--mut);
-}
-.gn-none {
-  margin-top: 6px;
-  font-size: var(--fs-body);
-  line-height: 1.5;
-  color: var(--mut);
-}
-.gn-decide {
-  margin-top: 8px;
 }
 .gn-if {
   font-size: var(--fs-label);
@@ -29162,9 +28767,6 @@ button.gn-grade {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--outline);
-}
-.gn-f .gl-add {
-  min-height: 44px;
 }
 /* 時間の線：時間の経過であって目標の進みではない（棒にしない） */
 .gn-timewrap {
@@ -29280,10 +28882,6 @@ button.gn-d:first-child {
 .gn-num:not(.txt) {
   font-weight: 700;
   font-synthesis: none;
-}
-/* PC の重ね表示（.app の外）も、PC の決まり（数字は UI の書体）にそろえる */
-.goalov.pc {
-  --font-display: var(--font-ui);
 }
 .gn-num.txt {
   font-family: var(--font-ui);
@@ -29414,65 +29012,6 @@ button.gn-c {
   display: flex;
   align-items: center;
   height: 12px;
-}
-/* 今日の箱 */
-.gn-today {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 10px;
-  border: 1px solid var(--accent-tint-strong);
-  border-radius: var(--r-md);
-  background: var(--surface-lowest);
-}
-.gn-today-bd {
-  flex: 1;
-  min-width: 0;
-}
-.gn-today-bd .gn-sub {
-  margin-top: 0;
-}
-.gn-today-t {
-  margin-top: 2px;
-  font-size: var(--fs-body);
-  font-weight: 700;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.gn-today .gn-none {
-  margin-top: 2px;
-}
-.gn-ring {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-}
-.gn-ring svg {
-  display: block;
-}
-.gn-ring circle {
-  fill: none;
-  stroke-width: 6;
-}
-.gn-ring .bg {
-  stroke: var(--outline);
-}
-.gn-ring .fg {
-  stroke: var(--accent);
-  stroke-linecap: round;
-}
-.gn-ring b {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--fs-label);
 }
 /* 何も無いとき・スタッフの入力の面 */
 .gn-blank,
@@ -29844,83 +29383,7 @@ button.gn-c {
   padding: 12px 16px 16px;
   border-top: 1px solid var(--outline);
 }
-/* 設定の中：期限の行を入力欄と同じ見え方の箱に */
-.gn-duebox {
-  overflow: hidden;
-  border: 1px solid var(--outline-strong);
-  border-radius: var(--r-md);
-  background: var(--surface-lowest);
-}
-.gn-qdue {
-  margin-top: 16px;
-}
-/* 設定・見直しの共通：進み具合・問いの面・入力欄 */
-.gn-prog {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.gn-pbar {
-  flex: 1;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--outline);
-}
-.gn-pbar.done {
-  background: var(--accent);
-}
-.gn-pbar.now {
-  background: var(--accent-tint-strong);
-}
-.gn-pn {
-  margin-left: 6px;
-  font-size: var(--fs-body);
-  color: var(--mut);
-  font-variant-numeric: tabular-nums;
-}
-.gn-sofar {
-  margin-bottom: 12px;
-}
-.gn-dream.sm {
-  margin-bottom: 0;
-  padding: 12px;
-}
-.gn-dream.sm .gn-dt {
-  min-height: 0;
-  font-size: var(--fs-title);
-}
-.gn-sofar > .gn-f {
-  margin-top: 12px;
-}
-.gn-sofar .gn-t {
-  margin-top: 6px;
-}
-.gn-sofar-x {
-  font-weight: 400;
-}
-.gn-q.dream {
-  border-color: #0b1f4d;
-  background: #0b1f4d;
-  color: var(--surface-lowest);
-}
-.gn-qh {
-  margin: 0 0 4px;
-  font-size: var(--fs-headline);
-  font-weight: 700;
-  line-height: 1.4;
-}
-.gn-qs {
-  margin: 0 0 12px;
-  font-size: var(--fs-body);
-  color: var(--mut);
-}
-.gn-qs.tight {
-  margin-bottom: 4px;
-}
-.gn-q.dream .gn-qs,
-.gn-q.dream .gn-exh {
-  color: rgba(255, 255, 255, 0.72);
-}
+/* 見直しの入力欄・ボタン */
 .gn-qin {
   display: block;
   box-sizing: border-box;
@@ -29941,14 +29404,6 @@ button.gn-c {
   padding-top: 0;
   padding-bottom: 0;
 }
-.gn-q.dream .gn-qin {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--surface-lowest);
-}
-.gn-q.dream .gn-qin::placeholder {
-  color: rgba(255, 255, 255, 0.56);
-}
 .gn-ql {
   display: block;
   margin: 16px 0 6px;
@@ -29958,56 +29413,6 @@ button.gn-c {
 }
 .gn-ql.first {
   margin-top: 8px;
-}
-.gn-exh {
-  margin: 16px 0 8px;
-  font-size: var(--fs-label);
-  font-weight: 700;
-  color: var(--mut);
-}
-.gn-exs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.gn-ex {
-  min-height: 44px;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0 12px;
-  border: 1px solid var(--outline);
-  border-radius: var(--r-md);
-  background: var(--surface-lowest);
-  font-family: var(--font-ui);
-  font-size: var(--fs-body);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-.gn-q.dream .gn-ex {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--surface-lowest);
-}
-.gn-qmid {
-  margin-top: 16px;
-  padding-top: 8px;
-  border-top: 1px solid var(--outline);
-}
-.gn-addstep {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  box-sizing: border-box;
-  margin: 12px 0 0;
-  border: 1px dashed var(--outline-strong);
-  border-radius: var(--r-md);
-  background: var(--surface-lowest);
-  font-family: var(--font-ui);
-  font-size: var(--fs-title-s);
-  font-weight: 700;
-  color: var(--accent);
-  cursor: pointer;
 }
 .gn-qbtns {
   display: grid;
@@ -30028,9 +29433,6 @@ button.gn-c {
   color: var(--mut);
   text-align: center;
   cursor: pointer;
-}
-.gn-q.dream .gn-later {
-  color: rgba(255, 255, 255, 0.72);
 }
 /* 見直し */
 .gn-rtext {
@@ -30179,6 +29581,1061 @@ button.gn-c {
 }
 .gn-rv .gn-ql + .gn-qin {
   margin-top: 0;
+}
+
+/* ===== goal-tab §2・§8（1 本目）: 目標のタブの器（.goalapp・.gb-tab）・タブとレールの青い点（.mtab-dot・.conrail-dot）・ノートの帯の面（.goalband-wrap・.goalband-face）。基底＝スマホと PC の両方 ===== */
+/* 先週の見直しがまだの時の青い点（8px・--accent・白い縁 1.5px。数字なし）。下部タブはアイコンの右上、レールは行の右端。赤い数字（.mtab-badge）とは同時に出さない */
+.mtab-dot {
+  position: absolute;
+  top: 3px;
+  left: calc(50% + 8px);
+  box-sizing: content-box;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--surface-lowest);
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.conrail-dot {
+  flex: none;
+  box-sizing: content-box;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border: 1.5px solid var(--surface-lowest);
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+/* 目標のタブ（選手の下部タブ「目標」）。.scroll の余白：スマホは左右 16px・上 12px・下は下部タブのぶん（.profapp と同じ作法）。PC は下部タブが無いので足さない */
+.goalapp .scroll {
+  padding: 12px 16px calc(56px + env(safe-area-inset-bottom) + 24px);
+}
+/* 中身の幅は 600px まで・左寄せ（PC の 2 ペインは 5 本目の担当） */
+.gb-tab {
+  max-width: 600px;
+}
+/* PC：レール直結の画面（マイページ・設定）と同じ様式。PC ブロックの .profapp 規則は触らず、基底で .goalapp.pc に書く */
+.app.goalapp.pc {
+  max-width: none;
+}
+.goalapp.pc header {
+  background: var(--surface-lowest);
+  border-bottom: 0;
+  box-shadow: 0 1px 0 var(--outline);
+  padding: 10px 18px;
+}
+.goalapp.pc .logo {
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.3px;
+  line-height: 1.05;
+}
+.goalapp.pc .scroll {
+  padding: 8px 24px 32px;
+}
+
+/* ノートの帯の面（帯を押すと、帯のすぐ下に開く。画面は移らない）。帯と面で 1 つの白い塊に見えるよう、開いている間は帯の下の角を落とす */
+.goalband-wrap {
+  margin: 0 0 12px;
+}
+.goalband-wrap > .goalband {
+  margin: 0;
+}
+.goalband-wrap > .goalband[aria-expanded="true"] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-width: 0;
+  padding-bottom: 9px;
+}
+.goalband-chev.open {
+  transform: rotate(90deg);
+}
+.goalband-face {
+  padding: 4px 12px 12px;
+  background: var(--surface-lowest);
+  border: 1px solid var(--outline);
+  border-top: 0;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+}
+.goalband-ft {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.goalband-fif {
+  margin-top: 4px;
+  font-size: var(--fs-body);
+  color: var(--mut);
+}
+.goalband-fm {
+  margin-top: 12px;
+  font-size: var(--fs-body);
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.goalband-face .gl-link {
+  margin-top: 4px;
+}
+
+/* ===== goal-tab §3: 額縁（夢の帯 .gf-dream・額縁の行 .gf-f/.gf-r・開いた中身 .gf-b/.gf-lv・今週の面 .gf-week）と、見直しの帯 .gt-band・戻る行 .gt-back。基底＝スマホと PC の両方。PC の 2 ペイン（.gt-pc）は 5 本目が足す ===== */
+/* 夢の帯：紺のベタ 36px（押せる時の当たりは上下 4px 広げて 44px）。紺を使うのは目標の画面のこの帯だけ */
+.gf-dream {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  margin: 0 0 12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: #0b1f4d;
+  color: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-label);
+  font-weight: 400;
+  text-align: left;
+}
+button.gf-dream {
+  cursor: pointer;
+}
+button.gf-dream::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.gf-dk {
+  flex: none;
+  color: rgba(255, 255, 255, 0.72);
+}
+.gf-dt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gf-dt.add {
+  font-weight: 700;
+}
+/* 額縁：外の段ほど外に 4px ずつずらした枠（線 1px＋内側 3px）。DOM も入れ子（高校まで ⊃ 今年 ⊃ 今月 ⊃ 今週の面）。外は --r-lg、中の枠は --r-md */
+.gf-f {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 3px 3px;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+}
+.gf-f.lv-long {
+  border-radius: var(--r-lg);
+}
+.gf-f.lv-year {
+  background: var(--surface-low);
+}
+/* PC の 2 ペイン（selectOnly）：選んだ行は青の 2px の輪郭・地 --accent-tint */
+.gf-f.sel > .gf-r {
+  background: var(--accent-tint);
+  border-radius: var(--r-md);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* 行：高さ 44px・左右 9px・間 8px。札 → 文 → あと N 日 → 山形 */
+.gf-r {
+  position: relative;
+  height: 44px;
+}
+.gf-rb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 9px;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  text-align: left;
+}
+button.gf-rb {
+  cursor: pointer;
+}
+.gf-rb .gn-left {
+  margin-left: 0;
+}
+.gf-rt {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.gf-rtx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gf-rt .gl-badge {
+  padding: 0 8px;
+  line-height: 18px;
+}
+.gf-more {
+  flex: none;
+  font-size: var(--fs-label);
+  font-weight: 400;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.gf-add {
+  color: var(--accent);
+}
+.gf-none {
+  font-weight: 400;
+  color: var(--mut);
+}
+.gf-sel {
+  flex: none;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--accent);
+}
+/* 開いている行の鉛筆の場所（鉛筆は行の上に重ねる。山形の左 8px） */
+.gf-pgap {
+  flex: none;
+  width: 32px;
+}
+/* 鉛筆：見た目 32px・当たり 44px（透明の ::after で広げる） */
+.gf-pen {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  color: var(--ink);
+  cursor: pointer;
+}
+.gf-pen svg {
+  width: 18px;
+  height: 18px;
+}
+.gf-pen::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+.gf-pen.row {
+  position: absolute;
+  top: 6px;
+  right: 35px;
+}
+/* 開いた中身（左右 9px・下 12px・文 17px・700） */
+.gf-b {
+  padding: 0 9px 12px;
+}
+.gf-lv > :first-child {
+  margin-top: 0;
+}
+.gf-gt {
+  margin-top: 2px;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: auto-phrase;
+}
+.gf-gt .gl-badge,
+.gf-wt .gl-badge,
+.gf-mt .gl-badge {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.gf-mt {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.gf-mt {
+  min-height: 44px;
+  cursor: pointer;
+}
+.gf-lv .gl-add {
+  min-height: 44px;
+}
+/* 今週の面：地 --accent-tint・線 1px --accent・内側 12px。文は 20px・700 */
+.gf-week {
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  background: var(--accent-tint);
+}
+.gf-wh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.gf-wp {
+  font-size: var(--fs-label);
+  color: var(--mut);
+  white-space: nowrap;
+}
+.gf-wh .gn-left {
+  margin-left: auto;
+}
+.gf-wt {
+  margin-top: 8px;
+  font-size: var(--fs-headline);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: auto-phrase;
+}
+.gf-wif {
+  margin-top: 2px;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.gf-wnone {
+  margin-top: 8px;
+  font-size: var(--fs-body);
+  color: var(--mut);
+}
+.gf-wdecide {
+  margin-top: 12px;
+}
+.gf-week .gl-donelabel {
+  margin-top: 4px;
+}
+/* 7 つの丸：この面の中だけ 22px（.gl-daydot そのものはホームのカードも使うので変えない）。今日の輪は影ではなく線（outline） */
+.gf-week .gl-days {
+  margin-top: 12px;
+}
+.gf-week .gl-daydot {
+  width: 22px;
+  height: 22px;
+}
+.gf-week .gl-day.today .gl-daydot {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gf-week .gl-note {
+  margin-top: 8px;
+}
+/* 先週の見直しの帯（白・1px・56px 以上。青い点と同じ「知らせ」。赤にしない） */
+.gt-band {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 56px;
+  margin: 0 0 12px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gt-bandt {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.gt-bandt > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.gt-band .gt-bandb {
+  flex: none;
+  width: auto;
+  min-width: 96px;
+  padding: 0 16px;
+}
+/* 中の画面のいちばん上の行「‹ 今週へ」（過去の週・見直し・はじめての設定） */
+.gt-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  margin: 0 0 12px;
+  padding: 0 16px 0 10px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+.gt-back svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ===== goal-tab §3: 今日の箱（.gf-today）・今日の 3 択（.gf-marks）・書くボタン（.gt-write）・はじめて（.gf-first）。基底＝スマホと PC の両方（PC の .st-btn は幅が中身ぶん・32px なので、全幅にしたい物は 2 クラスで詳細度を上げる） ===== */
+.gf-today {
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--accent-tint-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+}
+.gf-th {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-label);
+  line-height: 16px;
+  color: var(--mut);
+}
+.gf-tk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+  margin-top: 8px;
+}
+.gf-tkh {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  line-height: 16px;
+  color: var(--mut);
+}
+.gf-tks {
+  margin-left: auto;
+  font-size: var(--fs-label);
+  line-height: 16px;
+  color: var(--mut);
+}
+/* 文字のボタン（当たり 44px。行の高さは増やさない） */
+.gf-tlink {
+  flex: none;
+  min-height: 44px;
+  margin: -14px 0 -14px auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+.gf-tt {
+  margin-top: 4px;
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gf-tt.past {
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--mut);
+}
+.gf-thint {
+  margin-top: 4px;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+  color: var(--mut);
+}
+.gf-tbtns {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.gf-today .gf-tbtns .st-btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  align-self: stretch;
+  font-size: var(--fs-title-s);
+}
+.gf-today .gf-tbtns .st-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.gf-tedit {
+  margin-top: 8px;
+}
+.gf-tchip {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.gf-tb {
+  margin-top: 12px;
+}
+.gf-tq {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.gf-marks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.gf-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  color: var(--ink);
+  cursor: pointer;
+}
+.gf-mark.on {
+  border: 2px solid var(--accent);
+}
+.gf-mk {
+  display: flex;
+}
+.gf-mn {
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  line-height: 1.2;
+}
+/* 押した後の 1 行：印 ＋ 「今日は できた」 ＋ 文字のボタン「変える」 */
+.gf-tdone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.gf-tdt {
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+}
+/* C 書いた後：緑のチェックは「記入済み」の状態の印 */
+.gf-twrote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: var(--fs-body);
+}
+.gf-twrote span {
+  white-space: nowrap;
+}
+.gf-twrote svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+/* 選手：行全体が 1 つのボタン（高さ 44px。右に山形）。文は折り返さない */
+.gf-twrote.btn {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.gf-twrote .gf-twchev {
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  color: var(--mut);
+}
+/* 書くボタン（額縁の下。全幅・44px） */
+.st-btn.gt-write {
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  align-self: stretch;
+  font-size: var(--fs-title-s);
+}
+.gt-write svg {
+  flex: none;
+}
+/* はじめて：目標が 1 つも無い選手の白い面 1 枚 */
+.gf-first {
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gf-fh {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.gf-fp {
+  margin: 4px 0 12px;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--mut);
+}
+.gf-first .st-btn {
+  width: 100%;
+  min-height: 44px;
+  align-self: stretch;
+  font-size: var(--fs-title-s);
+}
+/* スタッフのひとこと：送り先の切り替え（Seg）の下に入力 1 行 */
+.gstaff .phubseg {
+  margin-bottom: 12px;
+}
+
+/* ===== goal-tab §4: 例のチップ（.gt-ex）・見直しの追記・過去の週（.gw）・直すシートの「ほかの例」。基底＝スマホと PC の両方 ===== */
+/* 例のチップ：直すシート・見直し・はじめてで同じ部品（ExampleChips）。高さ 44px・折り返して横に並べる */
+.gt-ex {
+  margin-top: 12px;
+}
+.gt-exh {
+  margin-bottom: 8px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gt-exc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gt-exchip {
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--outline-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.gf-first .gt-ex {
+  margin: 12px 0;
+}
+.gn-rv .gt-ex {
+  margin-top: 12px;
+}
+/* 見直し：今週がもう決めてある時の 1 行 */
+.gn-rv .gn-rdone {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--mut);
+  white-space: nowrap;
+}
+/* 直すシート：今週の「ほかの例」（分野の切り替え＋例の行） */
+.gn-sheetmore {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 4px 0 -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+.gn-sheetex {
+  margin-top: 8px;
+}
+.gn-sheetexrow {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--outline);
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.gn-sheetex .phubseg {
+  margin-bottom: 8px;
+}
+.gn-sheetex .phubseg button {
+  padding-right: 4px;
+  padding-left: 4px;
+  white-space: nowrap;
+}
+.gn-sheetcard .gt-ex {
+  margin-top: 16px;
+}
+/* 過去の週（.gw）：頭（札・期間・見直しの印）→ 目標 → 3 つのボタン → 7 つの丸と数字 → ノートの行 → スタッフのひとこと。下に月の升 */
+.gw {
+  min-width: 0;
+}
+.gw-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.gw-range {
+  font-size: var(--fs-label);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.gw-state {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.gw-stateb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: -8px -4px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+.gw-stateb.static {
+  min-height: 0;
+  margin: 0;
+  cursor: default;
+}
+.gw-stateb b {
+  font-weight: 700;
+}
+.gw-none {
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gw-goal {
+  margin-top: 12px;
+  font-size: var(--fs-headline);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.gw-goal.none {
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--mut);
+}
+.gw-if {
+  margin-top: 4px;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--mut);
+}
+.gw-rv {
+  margin-top: 16px;
+}
+.gw .gl-days {
+  margin-top: 16px;
+}
+.gw .gl-daydot {
+  width: 22px;
+  height: 22px;
+}
+.gw .gl-day.today .gl-daydot {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gw-sum {
+  margin-top: 12px;
+  font-size: var(--fs-body);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.gw-sum b {
+  font-size: var(--fs-title-s);
+  font-weight: 700;
+  color: var(--ink);
+}
+.gw-sum2 {
+  margin-top: 4px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gw-sl {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--outline);
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+.gw-rows {
+  margin-top: 4px;
+}
+.gw-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--outline);
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--ink);
+  text-align: left;
+}
+button.gw-row {
+  cursor: pointer;
+}
+.gw-rd {
+  flex: none;
+  width: 56px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.gw-rt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gw-rx {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gw-rk {
+  display: block;
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gw-ra {
+  flex: none;
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.gw-staff .gw-sl {
+  margin-bottom: 4px;
+}
+.gw-staff > div + div {
+  margin-top: 12px;
+}
+.gw-staffx {
+  margin-top: 4px;
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.gw-staffby {
+  margin-top: 4px;
+  font-size: var(--fs-label);
+  color: var(--mut);
+}
+.gn-panel .gl-link {
+  margin-top: 4px;
+}
+.gw-mh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.gw-nav {
+  display: flex;
+  margin: -8px -12px -8px 0;
+}
+.gw-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.gw-nav button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.gw-nav svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ===== goal-tab §7-3: 目標の画面の PC の 2 ペイン（.gt-pc）。PC ブロックは触らず、usePc で付ける .goalapp.pc と PC だけで描く .gt-pc の規則を基底に置く。左 420px（全体）・右 残り（選んだ段）・別々にスクロール ===== */
+.gt-pc {
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  gap: 24px;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 24px 24px 0;
+}
+.gt-pc[data-one="1"] {
+  grid-template-columns: 420px;
+}
+.gt-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 24px;
+  overscroll-behavior: contain;
+}
+.gt-h {
+  margin: 0 0 8px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mut);
+}
+/* 左：夢の帯は額縁の上に独立して置く（スマホと同じ部品）。書くボタンは全幅 */
+.gt-left .gf-dream,
+.gt-left .gt-band {
+  margin-bottom: 12px;
+}
+/* 右：選んだ段の白い面 1 枚（内側 20px 24px・文 20px・升 56px）。鉛筆は面の頭の右 */
+.gt-panel {
+  position: relative;
+  box-sizing: border-box;
+  margin: 0 0 16px;
+  padding: 20px 24px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-lg);
+  background: var(--surface-lowest);
+}
+.gt-panel .gf-gt {
+  margin-top: 0;
+  padding-right: 48px;
+  font-size: var(--fs-headline);
+  line-height: 1.4;
+}
+.gt-panel .gn-c {
+  height: 56px;
+}
+.gt-panel-pen {
+  position: absolute;
+  top: 16px;
+  right: 24px;
+}
+/* PC の左の行は押すと右が替わる（下に開かない）ので、山形は右向き */
+.gt-pc .gf-r .gn-chev.side {
+  transform: none;
+}
+.gt-panel-none {
+  margin: 0;
+  font-size: var(--fs-body);
+  color: var(--mut);
+}
+.gt-panel .gt-panel-none + .st-btn {
+  margin-top: 12px;
+}
+.gt-pc .gt-panel .gt-panel-none + .st-btn {
+  min-height: 44px;
+}
+.gt-right .gn-datawrap {
+  margin-top: 0;
+}
+/* 過去の週・見直しは右のペインに出す（幅 720px まで） */
+.gt-narrow {
+  max-width: 720px;
+}
+/* PC の .st-btn は幅が中身ぶん・32px・左寄せ。左ペインの全幅にしたいボタンを 2 クラス以上で戻す */
+.gt-pc .gt-left .st-btn.gt-write,
+.gt-pc .gf-today .gf-tbtns .st-btn,
+.gt-pc .gf-first .st-btn {
+  width: 100%;
+  min-height: 44px;
+}
+.gt-pc .gf-first .st-btn,
+.gt-pc .gf-wdecide.st-btn {
+  align-self: stretch;
+  min-height: 44px;
+}
+.goalapp.pc .gt-band .gt-bandb {
+  min-height: 44px;
 }
 
 /* ===== note-free §4・§6: 自由ノート（4 つ目の種類）の色・作成の 3 つのボタン（.freeadd）・題名の行（.freehead）・詳細の題名（.freedetail）。基底＝スマホと PC の両方 ===== */

@@ -44,6 +44,11 @@ export function useNoteDraft<T>(key: string | null, snapshot: T, hasContent: boo
   };
 }
 
+/** goal-tab §6-1: その鍵の下書きが残っているか（残っている時は、前もって文を入れず下書きの帯を出す） */
+export function hasNoteDraft(key: string): boolean {
+  return loadNoteDraft<unknown>(key) != null;
+}
+
 export function DraftBanner({ onRestore, onDiscard }: { onRestore: () => void; onDiscard: () => void }) {
   return (
     <div className="aibox" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 0, marginBottom: 12 }}>

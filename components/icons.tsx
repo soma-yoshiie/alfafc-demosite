@@ -46,6 +46,17 @@ export function IconUser(p: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** 目標（的。同心円 3 つ。選手の下部タブ・レールの「目標」。goal-tab §2-2） */
+export function IconTarget(p: SVGProps<SVGSVGElement>) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </Svg>
+  );
+}
+
 /** 新規作成（プラス枠） */
 export function IconPlusSquare(p: SVGProps<SVGSVGElement>) {
   return (

@@ -39,7 +39,7 @@ import { MatchDetail } from "./notebook/MatchDetail";
 import { PlayRecorder } from "./notebook/PlayRecorder";
 import { ReflectionField } from "./notebook/ReflectionField";
 import { ReflectionView } from "./notebook/ReflectionView";
-import { DateMini, DraftBanner, SaveErr, todayStr, useNoteDraft } from "./notebook/formParts";
+import { DateMini, DraftBanner, SaveErr, hasNoteDraft, todayStr, useNoteDraft } from "./notebook/formParts";
 import { FreeNoteForm } from "./notebook/FreeNoteForm";
 import { FreeDetail } from "./notebook/FreeDetail";
 import { bodyExcerpt, trimBody } from "@/lib/figures";
@@ -132,7 +132,7 @@ function usePc(): boolean {
 
 type View =
   | { mode: "root" }
-  | { mode: "form"; kind: NoteKind; edit?: NotebookEntry; menuId?: string }
+  | { mode: "form"; kind: NoteKind; edit?: NotebookEntry; menuId?: string; focus?: string }
   | { mode: "detail"; id: string }
   | { mode: "deliverDetail"; id: string }
   | { mode: "search"; playerId?: string }
@@ -197,6 +197,19 @@ export default function NotebookScreen() {
     const intent = board.noteIntent;
     if (!intent) return;
     board.setNoteIntent(null);
+    // goal-tab §6-1: 目標の画面から書きに行く（選手だけ）。今日・本人・その種類のノートがあればその詳細、無ければ作成フォーム
+    if (intent.write) {
+      if (isCoach) return;
+      const wk = intent.write.kind;
+      const today = todayStr();
+      const mine = board.notebook
+        .filter((n) => n.kind === wk && n.playerId === board.auth.playerId && n.date === today)
+        .sort((a, b) => b.ts - a.ts)[0];
+      setSheetOpen(false);
+      if (mine) setView({ mode: "detail", id: mine.id });
+      else setView({ mode: "form", kind: wk, focus: intent.write.focus });
+      return;
+    }
     // ux-fix R2-7: チャットのスレッドの「ノート」。提出タブの一覧をその選手だけに絞る（一覧にその選手が必ず出るよう、
     // 種類・状態・未読だけ・学年/グループの絞り込みは外す）
     if (intent.playerId && !intent.eventId && !intent.noteId) {
@@ -239,7 +252,7 @@ export default function NotebookScreen() {
     // 戻るはホーム（ここで開いたタブ）に戻る
     if (!isCoach) {
       if (board.notebook.find((n) => n.id === noteId)?.playerId !== board.auth.playerId) return;
-      // goals §4: 目標の重ね表示の「今週のノート」から来たとき、編集中のノート（下書きに残らない）は確認してから離れる
+      // goals §4 → goal-tab: 目標の画面（今日の箱・過去の週のノートの行）から来たとき、編集中のノート（下書きに残らない）は確認してから離れる
       if (view.mode === "form" && view.edit && !window.confirm("保存せずに終了しますか？")) return;
       setSheetOpen(false);
       setView({ mode: "detail", id: noteId });
@@ -663,7 +676,7 @@ export default function NotebookScreen() {
         )}
 
         {view.mode === "form" && (
-          <NoteForm kind={view.kind} edit={view.edit} initialMenuId={view.menuId} onDone={() => setView({ mode: "root" })} />
+          <NoteForm kind={view.kind} edit={view.edit} initialMenuId={view.menuId} initialFocus={view.focus} onDone={() => setView({ mode: "root" })} />
         )}
         {view.mode === "detail" && (
           <NoteDetail
@@ -872,7 +885,7 @@ function PlayerHome({
     });
   }, [myNotes, today]);
 
-  // 達成度（直近8週。記録がある週だけの週平均を平均）。「今週の数字」の 1 行に使う
+  // 手ごたえ（保存の項目名は achievement。直近8週。記録がある週だけの週平均を平均）。「今週の数字」の 1 行に使う
   const achieveAvg8 = useMemo(() => {
     const thisMonday = weekStart(today);
     const weeklyAvgs: number[] = [];
@@ -937,11 +950,11 @@ function PlayerHome({
   const [openDay, setOpenDay] = useState<string | null>(null);
 
   const numbers = [`今週 ${thisWeekCount} 件`];
-  if (achieveAvg8 != null) numbers.push(`達成度 ${achieveAvg8}%`);
+  if (achieveAvg8 != null) numbers.push(`手ごたえ ${achieveAvg8}%`);
   numbers.push(`連続 ${wStreak} 週`);
-  // hub-tiles §3: スマホの「今日のノート」カードの中の 1 行（.homecta-nums。今週・連続・達成度の順。達成度は直近 8 週の平均）
+  // hub-tiles §3: スマホの「今日のノート」カードの中の 1 行（.homecta-nums。今週・連続・手ごたえの順。手ごたえは直近 8 週の平均）
   const cardNumbers = [`今週 ${thisWeekCount} 件`, `連続 ${wStreak} 週`];
-  if (achieveAvg8 != null) cardNumbers.push(`達成度 ${achieveAvg8}%（直近 8 週）`);
+  if (achieveAvg8 != null) cardNumbers.push(`手ごたえ ${achieveAvg8}%（直近 8 週）`);
 
   return (
     <div className="notehome">
@@ -1068,7 +1081,7 @@ function PlayerHome({
 /* ===================== 分析（選手のレポートタブの下） ===================== */
 /**
  * ux-fix R2-1: ホームから移した「マイ分析」「コンディション（直近10回）」と、記録の集計
- * （週別の記録数・種類別・連続記録・これまでの合計・達成度の推移）。印刷（PDF で保存）には含めない。
+ * （週別の記録数・種類別・連続記録・これまでの合計・手ごたえの推移）。印刷（PDF で保存）には含めない。
  */
 function PlayerAnalysis() {
   const board = useBoard();
@@ -1109,7 +1122,7 @@ function PlayerAnalysis() {
     [myNotes]
   );
 
-  // 直近8週の起点（月曜）。シュート決定率・達成度週平均に共通
+  // 直近8週の起点（月曜）。シュート決定率・手ごたえの週平均に共通
   const windowStart8 = useMemo(() => addDaysStr(weekStart(today), -7 * 7), [today]);
   const shotRate8 = useMemo(() => {
     let shots = 0;
@@ -1193,12 +1206,14 @@ function PlayerAnalysis() {
             <i style={{ width: `${conditionMix.bad}%`, background: "var(--danger)" }} />
           </span>
         </div>
-        <div className="vrow">
-          <span>達成度</span>
-          <span className="vbar">
-            <i style={{ width: `${achieveAvg8 ?? 0}%`, background: "var(--cat2)" }} />
-          </span>
-        </div>
+        {achieveAvg8 != null && (
+          <div className="vrow">
+            <span>手ごたえ</span>
+            <span className="vbar">
+              <i style={{ width: `${achieveAvg8}%`, background: "var(--cat2)" }} />
+            </span>
+          </div>
+        )}
         {attendance.total > 0 && (
           <div className="vrow">
             <span>出席</span>
@@ -1255,18 +1270,18 @@ function PlayerAnalysis() {
       </div>
 
       <div className="notesec">
-        <div className="notesec-h">達成度の推移</div>
+        <div className="notesec-h">手ごたえの推移</div>
         {achievementTrend.length >= 2 ? (
           <LineChart data={achievementTrend.map((v) => ({ value: v }))} max={100} />
         ) : (
-          <div className="evnote">達成度のデータがまだ足りません。</div>
+          <div className="evnote">手ごたえのデータがまだ足りません。</div>
         )}
       </div>
     </div>
   );
 }
 
-/** 達成度（0〜100）が入っている練習ノート */
+/** 手ごたえ（achievement。0〜100）が入っている練習ノート */
 function achievementTrendAll(notes: NotebookEntry[]): PracticeNote[] {
   return notes.filter((n): n is PracticeNote => n.kind === "practice" && typeof n.achievement === "number");
 }
@@ -2064,16 +2079,19 @@ function NoteForm({
   kind,
   edit,
   initialMenuId,
+  initialFocus,
   onDone,
 }: {
   kind: NoteKind;
   edit?: NotebookEntry;
   /** 配信詳細から「このメニューで練習ノートを書く」で遷移した場合の練習メニューID（match/soloでは無視） */
   initialMenuId?: string;
+  /** goal-tab §6-1: 目標の画面から来た時の「今日意識したこと」の前もって入れる文（練習・試合だけ。新しく書く時だけ） */
+  initialFocus?: string;
   onDone: () => void;
 }) {
   if (edit?.kind === "match" || (!edit && kind === "match")) {
-    return <MatchForm edit={edit as MatchNote | undefined} onDone={onDone} />;
+    return <MatchForm edit={edit as MatchNote | undefined} initialFocus={initialFocus} onDone={onDone} />;
   }
   if (edit?.kind === "solo" || (!edit && kind === "solo")) {
     return <SoloForm edit={edit as SoloNote | undefined} onDone={onDone} />;
@@ -2081,15 +2099,15 @@ function NoteForm({
   if (edit?.kind === "free" || (!edit && kind === "free")) {
     return <FreeNoteForm edit={edit as FreeNote | undefined} onDone={onDone} />;
   }
-  return <PracticeForm edit={edit as PracticeNote | undefined} initialMenuId={initialMenuId} onDone={onDone} />;
+  return <PracticeForm edit={edit as PracticeNote | undefined} initialMenuId={initialMenuId} initialFocus={initialFocus} onDone={onDone} />;
 }
 
-/* --- 練習ノート（④気づき・⑥目標/達成度・⑪共有） --- */
+/* --- 練習ノート（④気づき・⑥目標/手ごたえ・⑪共有） --- */
 type PracticeDraft = {
   date: string;
   condition?: NoteCondition;
   goalPre: string;
-  achievement: number;
+  achievement?: number;
   insights: string[];
   body: string;
   figures?: NoteFigure[];
@@ -2098,7 +2116,7 @@ type PracticeDraft = {
   menuId?: string;
 };
 
-function PracticeForm({ edit, initialMenuId, onDone }: { edit?: PracticeNote; initialMenuId?: string; onDone: () => void }) {
+function PracticeForm({ edit, initialMenuId, initialFocus, onDone }: { edit?: PracticeNote; initialMenuId?: string; initialFocus?: string; onDone: () => void }) {
   const board = useBoard();
   const team = useTeam();
   const me = board.auth.playerId ?? "";
@@ -2117,8 +2135,13 @@ function PracticeForm({ edit, initialMenuId, onDone }: { edit?: PracticeNote; in
   const [date, setDate] = useState(edit?.date ?? todayStr());
   const [condition, setCondition] = useState<NoteCondition | undefined>(edit?.condition);
   const goalsCtx = useGoals();
-  const [goalPre, setGoalPre] = useState(edit?.goalPre ?? "");
-  const [achievement, setAchievement] = useState<number>(edit?.achievement ?? 60);
+  // goal-tab §6-1: 新しく書く時の「今日意識したこと」の前もって入れる文（渡された文 → 今日の箱で決めた文）。
+  // その種類の下書きが残っている時は入れない（下書きの帯を出す。「破棄」の時に入れる）
+  const prefill = edit ? "" : (initialFocus ?? goalsCtx.get(me).days?.[todayStr()]?.focus ?? "").trim();
+  const [pre, setPre] = useState<string>(() => (edit || hasNoteDraft(`practice:${me}`) ? "" : prefill));
+  const [goalPre, setGoalPre] = useState(edit?.goalPre ?? pre);
+  // goal-tab §6-2: 手ごたえは空から（空のまま保存すると achievement は保存しない）
+  const [achievement, setAchievement] = useState<number | undefined>(edit?.achievement);
   const [insights, setInsights] = useState<string[]>(edit?.insights?.length ? edit.insights : [""]);
   const [body, setBody] = useState(edit?.body ?? "");
   const [figures, setFigures] = useState<NoteFigure[]>(edit?.figures ?? []);
@@ -2159,19 +2182,29 @@ function PracticeForm({ edit, initialMenuId, onDone }: { edit?: PracticeNote; in
     ? board.deliverables.find((d): d is PracticeMenuDeliver => d.kind === "menu" && d.id === menuId)
     : undefined;
 
-  const hasContent = !!(goalPre.trim() || body.trim() || figures.length || !!photo || insights.some((s) => s.trim()));
+  // 前もって入った文だけの間は「中身がある」に数えない（何も打たずに戻った時に下書きが残らないように）
+  const hasContent = !!((goalPre.trim() && goalPre !== pre) || body.trim() || figures.length || !!photo || insights.some((s) => s.trim()));
   const draft = useNoteDraft<PracticeDraft>(
     edit ? null : `practice:${me}`,
     { date, condition, goalPre, achievement, insights, body, figures, photo, isPublic, menuId },
     hasContent
   );
+  // 「破棄」を押した時に、前もって入れる文を入れる（goal-tab §6-1）
+  const discardDraft = () => {
+    draft.discard();
+    if (prefill) {
+      setPre(prefill);
+      setGoalPre(prefill);
+    }
+  };
   const restoreDraft = () => {
     const d = draft.pending;
     if (!d) return;
     setDate(d.date);
     setCondition(d.condition);
     setGoalPre(d.goalPre);
-    setAchievement(d.achievement);
+    setAchievement(typeof d.achievement === "number" ? d.achievement : undefined);
+    setPre("");
     setInsights(d.insights.length ? d.insights : [""]);
     setBody(d.body);
     setFigures(d.figures ?? []);
@@ -2234,8 +2267,8 @@ function PracticeForm({ edit, initialMenuId, onDone }: { edit?: PracticeNote; in
   return (
     <div className="noteform">
       <h2>{edit ? "練習ノートを編集" : "練習ノート"}</h2>
-      {draft.pending && !hasContent && <DraftBanner onRestore={restoreDraft} onDiscard={draft.discard} />}
-      <GoalBand playerId={me} date={date} />
+      {draft.pending && !hasContent && <DraftBanner onRestore={restoreDraft} onDiscard={discardDraft} />}
+      <GoalBand playerId={me} date={date} tabLink={!edit} />
       {prevTheme && (
         <div className="aibox" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 0, marginBottom: 12 }}>
           <span style={{ flex: 1 }}>前回のひとこと：{prevTheme}</span>
@@ -2290,10 +2323,44 @@ function PracticeForm({ edit, initialMenuId, onDone }: { edit?: PracticeNote; in
       <div className="formgroup">
         <div className="formfield">
           <div className="fieldhead">
-            <label>達成度</label>
-            <span className="fieldval">{achievement}%</span>
+            <label>手ごたえ（任意）</label>
+            {achievement === undefined ? (
+              <span className="fieldval emp">未入力</span>
+            ) : (
+              <span className="fieldval">
+                {achievement}%
+                <button type="button" className="ach-clear" onClick={() => setAchievement(undefined)}>
+                  外す
+                </button>
+              </span>
+            )}
           </div>
-          <input type="range" min={0} max={100} step={10} value={achievement} onChange={(e) => setAchievement(+e.target.value)} />
+          <div className="ach-wrap">
+            <input
+              type="range"
+              className={achievement === undefined ? "ach-empty" : undefined}
+              min={0}
+              max={100}
+              step={10}
+              aria-label="手ごたえ"
+              value={achievement ?? 50}
+              onKeyDown={(e) => {
+                if (achievement === undefined && /^(Arrow|Home$|End$|Page)/.test(e.key)) setAchievement(50);
+              }}
+              onChange={(e) => setAchievement(+e.target.value)}
+            />
+            {achievement === undefined && (
+              <span
+                className="ach-tap"
+                aria-hidden="true"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const f = r.width > 0 ? (e.clientX - r.left) / r.width : 0.5;
+                  setAchievement(Math.max(0, Math.min(100, Math.round((f * 100) / 10) * 10)));
+                }}
+              />
+            )}
+          </div>
         </div>
       </div>
 
@@ -2443,7 +2510,7 @@ function SoloForm({ edit, onDone }: { edit?: SoloNote; onDone: () => void }) {
     <div className="noteform">
       <h2>{edit ? "自主練ノートを編集" : "自主練ノート"}</h2>
       {draft.pending && !hasContent && <DraftBanner onRestore={restoreDraft} onDiscard={draft.discard} />}
-      <GoalBand playerId={me} date={date} />
+      <GoalBand playerId={me} date={date} tabLink={!edit} />
       <div className="formgroup">
       <ConditionPicker value={condition} onChange={setCondition} right={<DateMini value={date} onChange={setDate} />} />
       <div className="formfield">
@@ -2518,7 +2585,7 @@ type MatchDraft = {
   focus?: string;
 };
 
-function MatchForm({ edit, onDone }: { edit?: MatchNote; onDone: () => void }) {
+function MatchForm({ edit, initialFocus, onDone }: { edit?: MatchNote; initialFocus?: string; onDone: () => void }) {
   const board = useBoard();
   const me = board.auth.playerId ?? "";
   const [date, setDate] = useState(edit?.date ?? todayStr());
@@ -2526,7 +2593,10 @@ function MatchForm({ edit, onDone }: { edit?: MatchNote; onDone: () => void }) {
   const [condition, setCondition] = useState<NoteCondition | undefined>(edit?.condition);
   // クイック記録（既定）：ベストプレー＋ひとこと
   const goalsCtx = useGoals();
-  const [focus, setFocus] = useState(edit?.focus ?? "");
+  // goal-tab §6-1: 練習と同じ（前もって入れる文。下書きがある時は入れない。破棄の時に入れる）
+  const prefill = edit ? "" : (initialFocus ?? goalsCtx.get(me).days?.[todayStr()]?.focus ?? "").trim();
+  const [pre, setPre] = useState<string>(() => (edit || hasNoteDraft(`match:${me}`) ? "" : prefill));
+  const [focus, setFocus] = useState(edit?.focus ?? pre);
   const [bestPlay, setBestPlay] = useState(edit?.bestPlay ?? "");
   const [body, setBody] = useState(edit?.body ?? "");
   const [figures, setFigures] = useState<NoteFigure[]>(edit?.figures ?? []);
@@ -2559,7 +2629,7 @@ function MatchForm({ edit, onDone }: { edit?: MatchNote; onDone: () => void }) {
 
   const hasContent = !!(
     opponent.trim() ||
-    focus.trim() ||
+    (focus.trim() && focus !== pre) ||
     bestPlay.trim() ||
     body.trim() ||
     figures.length > 0 ||
@@ -2576,6 +2646,13 @@ function MatchForm({ edit, onDone }: { edit?: MatchNote; onDone: () => void }) {
     { date, opponent, condition, bestPlay, body, figures, photo, halfMinutes, fullMatch, playFrom, playTo, lineups, plays, playLines, reflectPlay, videoUrl, detailed, focus },
     hasContent
   );
+  const discardDraft = () => {
+    draft.discard();
+    if (prefill) {
+      setPre(prefill);
+      setFocus(prefill);
+    }
+  };
   const restoreDraft = () => {
     const d = draft.pending;
     if (!d) return;
@@ -2598,6 +2675,7 @@ function MatchForm({ edit, onDone }: { edit?: MatchNote; onDone: () => void }) {
     setVideoUrl(d.videoUrl);
     setDetailed(d.detailed);
     setFocus(d.focus ?? "");
+    setPre("");
     draft.dismiss();
   };
 
@@ -2663,8 +2741,8 @@ function MatchForm({ edit, onDone }: { edit?: MatchNote; onDone: () => void }) {
   return (
     <div className="noteform">
       <h2>{edit ? "試合ノートを編集" : "試合ノート"}</h2>
-      {draft.pending && !hasContent && <DraftBanner onRestore={restoreDraft} onDiscard={draft.discard} />}
-      <GoalBand playerId={me} date={date} />
+      {draft.pending && !hasContent && <DraftBanner onRestore={restoreDraft} onDiscard={discardDraft} />}
+      <GoalBand playerId={me} date={date} tabLink={!edit} />
       {prevImprove && (
         <div className="aibox" style={{ marginTop: 0, marginBottom: 12 }}>
           <E n="target" /> 前回の改善点：{prevImprove}
@@ -2929,7 +3007,7 @@ function NoteDetail({
       </div>
 
       {/* goals §4-2: 帯は本人とスタッフにだけ（チームに共有された練習ノートをほかの選手が見るときは出さない） */}
-      {entry.kind !== "free" && (isCoach || mine) && <GoalBand playerId={entry.playerId} date={entry.date} viewer={isCoach ? "staff" : "player"} />}
+      {entry.kind !== "free" && (isCoach || mine) && <GoalBand playerId={entry.playerId} date={entry.date} viewer={isCoach ? "staff" : "player"} tabLink={!isCoach && mine} />}
       {entry.kind === "match" && <MatchDetail note={entry} staffDrawing={entry.staffDrawing} viewer={isCoach ? "staff" : "player"} reflection={reflection} />}
       {entry.kind === "practice" && <PracticeDetail note={entry} reflection={reflection} />}
       {entry.kind === "solo" && <SoloDetail note={entry} reflection={reflection} />}
@@ -3073,7 +3151,7 @@ function PracticeDetail({ note, reflection }: { note: PracticeNote; reflection: 
       )}
       {typeof note.achievement === "number" && (
         <div className="notesec">
-          <div className="notesec-h">達成度：{note.achievement}%</div>
+          <div className="notesec-h">手ごたえ：{note.achievement}%</div>
           <div className="achbar">
             <span style={{ width: note.achievement + "%" }} />
           </div>

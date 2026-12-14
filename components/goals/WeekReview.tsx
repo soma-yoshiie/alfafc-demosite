@@ -2,11 +2,15 @@
 
 import React, { useState } from "react";
 import { useGoalData } from "./useGoalData";
-import { GoalMarkIcon } from "./GoalNest";
+import { ExampleChips, GoalMarkIcon, ReviewButtons } from "./goalParts";
+import { MONTH_EXAMPLES, weekExamplesFor } from "@/lib/goalTemplates";
 import { NOTE_KIND_LABEL } from "@/lib/types";
 import { addDaysStr, weekStart } from "@/lib/dates";
 import {
   achievementAvg,
+  bandGoalFor,
+  monthGoalOf,
+  dayMarkCounts,
   fmtMonthOnly,
   fmtWeekRange,
   markOf,
@@ -26,16 +30,12 @@ import {
 import type { Goal, GoalReview } from "@/lib/goals";
 
 /**
- * 週と月の見直し（specs/goals.md §2-4）。「今週の目標を決める」「今月の目標を決める」で開く、目標の画面の中の次の画面。
- * 前の週（月）の目標があり、まだ見直していなければ「できた・半分・まだ」を聞き、続ける｜変えるで今週（今月）の目標を決める。
+ * 週と月の見直し（goal-tab §4-2。もとは goals.md §2-4）。見直しの帯・「今週の目標を決める」・「10 月をふり返る ›」で開く、目標の画面の中の次の画面。
+ * 週：対象はちょうど先週の目標（無ければその面は出さない）。「どうだった？」（押すとすぐ保存）→ 今週がまだ無ければ続ける｜変える・例のチップ・「決める」「あとで」、
+ * 今週がもうあれば 1 行「今週：…（決めてあります）」と「終える」だけ。月は今のまま（言葉だけ「手ごたえ」）。
  * 急かす表示・罰・連続の記録は作らない。押さなくても先へ進める。
+ * 呼ぶ側は、対象の週（月）が替わる時に key で作り直す（開いた時点で対象を固定する askId のため）。
  */
-
-const REVIEW_OPTS: { v: GoalReview; label: string }[] = [
-  { v: "done", label: "できた" },
-  { v: "half", label: "半分" },
-  { v: "notyet", label: "まだ" },
-];
 
 export default function WeekReview({
   playerId,
@@ -44,19 +44,25 @@ export default function WeekReview({
 }: {
   playerId: string;
   which: "week" | "month";
-  /** 「決める」「あとで」の後（目標の画面の最初へ戻る） */
-  onDone: () => void;
+  /** 「決める」「終える」「あとで」の後。finished＝決める・終えるを押した（呼ぶ側が、先月の見直しがまだなら月の見直しへ続ける） */
+  onDone: (finished: boolean) => void;
 }) {
-  const { board, goals, pg, today } = useGoalData(playerId);
+  const { board, goals, pg, today, player } = useGoalData(playerId);
   const week = which === "week";
   const noun = week ? "週" : "月";
   const ym = monthOf(today);
   const mon = weekStart(today);
 
   const current = week ? weekGoalFor(pg, today) : monthGoalFor(pg, ym);
+  // 今週がもうある（続けている物か、達成した物）か。2 つ目の今週の目標ができないように、active だけの current とは別に見る
+  // 月は monthGoalOf（続けている物を先に、無ければ達成した物）。goal-tab R-13
+  const have = week ? bandGoalFor(pg, today) : monthGoalOf(pg, ym);
   const prev = week ? prevWeekGoal(pg, today) : prevMonthGoal(pg, ym);
-  // 見直しを聞くのは、開いた時点でまだ見直していない前の目標だけ（押した後もカードは残す）
-  const [askId] = useState<string | null>(prev && !prev.review ? prev.id : null);
+  // 見直しを聞く対象：週＝ちょうど先週の目標（見直し済みでも出す。選んだ状態で）／月＝開いた時点でまだ見直していない前の月の目標。開いた時点で固定する（押した後もカードは残す）
+  const [askId] = useState<string | null>(() => {
+    if (week) return weekGoalOf(pg, addDaysStr(mon, -7))?.id ?? null;
+    return prev && !prev.review ? prev.id : null;
+  });
   const asked: Goal | undefined = askId ? pg.goals.find((g) => g.id === askId) : undefined;
 
   const [choice, setChoice] = useState<"keep" | "change">("keep");
@@ -85,6 +91,14 @@ export default function WeekReview({
       const days = weekDays(board.notebook, playerId, askedMonday);
       const ns = days.flatMap((d) => d.notes);
       const avg = achievementAvg(ns);
+      const mc = dayMarkCounts(pg, askedMonday);
+      const markLine = [
+        mc.done > 0 ? `できた ${mc.done} 日` : "",
+        mc.half > 0 ? `半分 ${mc.half} 日` : "",
+        mc.notyet > 0 ? `まだ ${mc.notyet} 日` : "",
+      ]
+        .filter(Boolean)
+        .join(" ・ ");
       const rows = days.flatMap((d) =>
         d.notes
           .filter((n) => n.kind !== "free" && noteFocus(n))
@@ -92,7 +106,7 @@ export default function WeekReview({
       );
       return (
         <div className="gn-rec">
-          <div className="gn-bars" aria-label="先週の練習ノートの達成度">
+          <div className="gn-bars" aria-label="先週の練習ノートの手ごたえ">
             {days.map((d) => (
               <div key={d.date} className="gn-bar">
                 <span className="gn-bv">{typeof d.achievement === "number" ? d.achievement : ""}</span>
@@ -110,8 +124,9 @@ export default function WeekReview({
             ))}
           </div>
           <div className="gn-sub">
-            ノート {ns.length} 件{avg != null ? ` ・ 達成度の平均 ${avg}%` : ""}
+            ノート {ns.length} 件{avg != null ? ` ・ 手ごたえの平均 ${avg}%` : ""}
           </div>
+          {markLine && <div className="gn-sub">{markLine}</div>}
           {rows.length > 0 && (
             <>
               <div className="gn-sl">今日意識したこと</div>
@@ -139,7 +154,7 @@ export default function WeekReview({
         ["ノート", String(st.notes), "件"],
         ["意識した日", String(st.focusDays), "日"],
       ];
-      if (st.achievement != null) items.push(["達成度の平均", String(st.achievement), "%"]);
+      if (st.achievement != null) items.push(["手ごたえの平均", String(st.achievement), "%"]);
       return (
         <div className="gn-rec">
           <div className="gn-rrows flat">
@@ -192,7 +207,7 @@ export default function WeekReview({
       ifThen: week && ifThen.trim() ? ifThen.trim() : undefined,
       status: "active",
     });
-    onDone();
+    onDone(true);
   };
 
   return (
@@ -210,85 +225,97 @@ export default function WeekReview({
       {asked && (
         <div className="gn-card gn-rv">
           <div className="gn-sl first">どうだった？</div>
-          <div className="gn-rbtns" role="radiogroup" aria-label={`${week ? "先週" : "先月"}の目標の見直し`}>
-            {REVIEW_OPTS.map((o) => (
-              <button
-                key={o.v}
-                type="button"
-                role="radio"
-                aria-checked={asked.review === o.v}
-                className={`gn-rbtn${asked.review === o.v ? " on" : ""}`}
-                onClick={() => review(o.v)}
-              >
-                <GoalMarkIcon mark={o.v} size={24} />
-                {o.label}
-              </button>
-            ))}
-          </div>
+          <ReviewButtons
+            value={asked.review}
+            onPick={review}
+            ariaLabel={`${week ? "先週" : "先月"}の目標の見直し`}
+          />
           <div className="gn-sub">押さなくても先へ進めます</div>
         </div>
       )}
-      <div className="gn-card gn-rv">
-        <div className="gn-sl first">{week ? "今週" : "今月"}の目標</div>
-        {monthLine && <div className="gn-sub gn-rmonth">今月：{monthLine.text}</div>}
-        {prev && !current && (
-          <div className="phubseg" role="radiogroup" aria-label={`今${noun}の目標をどうするか`}>
-            {(
-              [
-                ["keep", "続ける"],
-                ["change", "変える"],
-              ] as const
-            ).map(([v, l]) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={choice === v}
-                className={choice === v ? "on" : ""}
-                onClick={() => {
-                  setChoice(v);
-                  if (v === "keep" && prev) {
-                    setText(prev.text);
-                    setIfThen(week ? prev.ifThen ?? "" : "");
-                  }
-                }}
-              >
-                {l}
-              </button>
-            ))}
+      {have ? (
+        <div className="gn-card gn-rv">
+          <div className="gn-sl first">{week ? "今週" : "今月"}の目標</div>
+          <div className="gn-rtext">
+            {have.text}
+            <span className="gn-rdone">（決めてあります）</span>
           </div>
-        )}
-        <textarea
-          className="gn-qin light"
-          aria-label={`今${noun}の目標`}
-          rows={2}
-          value={text}
-          placeholder="例）受ける前に首を振る"
-          onChange={(e) => setText(e.target.value)}
-        />
-        {week && (
-          <>
-            <label className="gn-ql" htmlFor="greview-if">
-              もし〜なら〜する（任意）
-            </label>
-            <input
-              id="greview-if"
-              className="gn-qin light one"
-              aria-label="もし〜なら〜する"
-              value={ifThen}
-              onChange={(e) => setIfThen(e.target.value)}
-            />
-          </>
-        )}
-        <div className="gn-qbtns">
-          <button type="button" className="st-btn" onClick={decide}>
-            決める
-          </button>
-          <button type="button" className="gn-later" onClick={onDone}>
-            あとで
-          </button>
+          <div className="gn-qbtns">
+            <button type="button" className="st-btn" onClick={() => onDone(true)}>
+              終える
+            </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="gn-card gn-rv">
+          <div className="gn-sl first">{week ? "今週" : "今月"}の目標</div>
+          {monthLine && <div className="gn-sub gn-rmonth">今月：{monthLine.text}</div>}
+          {prev && !current && (
+            <div className="phubseg" role="radiogroup" aria-label={`今${noun}の目標をどうするか`}>
+              {(
+                [
+                  ["keep", "続ける"],
+                  ["change", "変える"],
+                ] as const
+              ).map(([v, l]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === v}
+                  className={choice === v ? "on" : ""}
+                  onClick={() => {
+                    setChoice(v);
+                    if (v === "keep" && prev) {
+                      setText(prev.text);
+                      setIfThen(week ? prev.ifThen ?? "" : "");
+                    }
+                  }}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
+          <textarea
+            className="gn-qin light"
+            aria-label={`今${noun}の目標`}
+            rows={2}
+            value={text}
+            placeholder="例）受ける前に首を振る"
+            onChange={(e) => setText(e.target.value)}
+          />
+          {week && (
+            <>
+              <label className="gn-ql" htmlFor="greview-if">
+                もし〜なら〜する（任意）
+              </label>
+              <input
+                id="greview-if"
+                className="gn-qin light one"
+                aria-label="もし〜なら〜する"
+                value={ifThen}
+                onChange={(e) => setIfThen(e.target.value)}
+              />
+            </>
+          )}
+          <ExampleChips
+            items={week ? weekExamplesFor(player?.position) : MONTH_EXAMPLES}
+            onPick={(x) => {
+              setText(x);
+              setChoice("change");
+            }}
+          />
+          <div className="gn-qbtns">
+            <button type="button" className="st-btn" onClick={decide}>
+              決める
+            </button>
+            <button type="button" className="gn-later" onClick={() => onDone(false)}>
+              あとで
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

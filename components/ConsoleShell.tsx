@@ -8,12 +8,14 @@ import { useBoard } from "./BoardProvider";
 import { useTeam } from "./TeamProvider";
 import { useChatBadgeInput } from "./useChatBadgeInput";
 import LogoMark from "./Logo";
-import GoalOverlay from "./goals/GoalOverlay";
 import { useGoals } from "./GoalsProvider";
+import { localDateStr } from "@/lib/dates";
+import { weekReviewDue } from "@/lib/goals";
 import {
   IconCalendarCheck,
   IconChat,
   IconPitch,
+  IconTarget,
   IconCog,
   IconCone,
   IconFolder,
@@ -151,8 +153,8 @@ const STAFF_MTAB: readonly MtabDef[] = [
   },
 ];
 
-/** 選手・保護者用：ホーム／ノート／チーム／プロフィール／その他 の5つ（コーチングタブが無い。mobile-redesign-v2 §1。
- *  プロフィールは右から2番目＝player-hub §2-2） */
+/** 選手・保護者用：ホーム／ノート／目標／チーム／マイページ／その他 の6つ（コーチングタブが無い。mobile-redesign-v2 §1。
+ *  マイページ（内部の key は profile）は右から2番目＝player-hub §2-2。目標は goal-tab §2-2） */
 const PLAYER_MTAB: readonly MtabDef[] = [
   {
     key: "home",
@@ -164,6 +166,7 @@ const PLAYER_MTAB: readonly MtabDef[] = [
     screens: new Set(["home", "board", "drill", "library"]),
   },
   { key: "notebook", label: "ノート", icon: <IconNote />, target: "notebook", screens: new Set(["notebook"]) },
+  { key: "goals", label: "目標", icon: <IconTarget />, target: "goals", screens: new Set(["goals"]) },
   {
     key: "team",
     label: "チーム",
@@ -171,7 +174,7 @@ const PLAYER_MTAB: readonly MtabDef[] = [
     target: "team",
     screens: new Set(["team", "chat"]),
   },
-  { key: "profile", label: "プロフィール", icon: <IconUser />, target: "profile", screens: new Set(["profile"]) },
+  { key: "profile", label: "マイページ", icon: <IconUser />, target: "profile", screens: new Set(["profile"]) },
   {
     key: "other",
     label: "その他",
@@ -260,7 +263,13 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
   const chatInput = useChatBadgeInput();
   const chatUnread = useMemo(() => chatBadge(chatInput), [chatInput]);
 
-  // 下部タブ(.mtab)。項目数はスタッフ5・選手/保護者5（mobile-redesign-v2 §1・player-hub §2-2）。
+  // goal-tab §2-3: 先週の見直しがまだの時、「目標」のタブとレールに青い点（選手だけ。帯と同じ weekReviewDue）
+  const goalsPid = coach ? null : board.auth.playerId ?? null;
+  const goalsPg = goalsPid ? goalsCtx.get(goalsPid) : null;
+  const todayStr = localDateStr();
+  const goalsDot = useMemo(() => !!goalsPg && !!weekReviewDue(goalsPg, todayStr), [goalsPg, todayStr]);
+
+  // 下部タブ(.mtab)。項目数はスタッフ5・選手/保護者6（mobile-redesign-v2 §1・player-hub §2-2・goal-tab §2-2）。
   // 「ノート」はノートの数字、「チーム」はチャットの数字。STAFF_MTAB/PLAYER_MTABの並びが
   // そのままタブの並びになる（並び替えは配列の並びを変えるだけで済む）
   type MtabItem = {
@@ -268,6 +277,8 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
     label: string;
     icon: React.ReactNode;
     badge?: number;
+    /** 青い点（数字なし。goal-tab §2-3） */
+    dot?: boolean;
     on: boolean;
     onSelect: () => void;
   };
@@ -276,6 +287,7 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
     label: d.label,
     icon: d.icon,
     badge: d.key === "notebook" ? noteUnread : d.key === "team" ? chatUnread : undefined,
+    dot: d.key === "goals" && goalsDot,
     on: d.screens.has(board.screen),
     onSelect: () => board.setScreen(d.target),
   }));
@@ -285,6 +297,7 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
     label: string;
     icon: React.ReactNode;
     badge?: number;
+    dot?: boolean;
     onSelect: () => void;
   };
   type Entry = { sec?: string; item: Item };
@@ -307,10 +320,12 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
     : [
         { item: { key: "home", label: "ホーム", icon: <IconHome />, onSelect: () => board.setScreen("home") } },
         { item: { key: "notebook", label: "サッカーノート", icon: <IconNote />, badge: noteUnread, onSelect: () => board.setScreen("notebook") } },
+        // goal-tab §2-2: サッカーノートの次。見直しがまだの時は右端に青い点
+        { item: { key: "goals", label: "目標", icon: <IconTarget />, dot: goalsDot, onSelect: () => board.setScreen("goals") } },
         // ラベルはHomeMenuの選手向けタイルと揃える
         { item: { key: "team", label: "チーム", icon: <IconCalendarCheck />, onSelect: () => board.setScreen("team") } },
-        // player-hub §2-2: チームの後・チャットの前
-        { item: { key: "profile", label: "プロフィール", icon: <IconUser />, onSelect: () => board.setScreen("profile") } },
+        // player-hub §2-2: チームの後・チャットの前（goal-tab §2-2: 表示名は「マイページ」。key は profile のまま）
+        { item: { key: "profile", label: "マイページ", icon: <IconUser />, onSelect: () => board.setScreen("profile") } },
         { item: { key: "chat", label: "チャット", icon: <IconChat />, badge: chatUnread, onSelect: () => board.setScreen("chat") } },
         // settings-plan-a §5: 選手・保護者にも設定（アカウント・通知）。末尾
         { item: { key: "settings", label: "設定", icon: <IconCog />, onSelect: () => board.setScreen("settings") } },
@@ -352,6 +367,7 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
               {!!e.item.badge && e.item.badge > 0 && (
                 <span className="conrail-badge">{e.item.badge > 9 ? "9+" : e.item.badge}</span>
               )}
+              {e.item.dot && <span className="conrail-dot" role="img" aria-label="ふり返りがあります" />}
             </button>
             {/* notebook-staff-redesign §2: items が空（スタッフのサッカーノート）なら枠ごと出さない */}
             {subnav && subnav.items.length > 0 && subnav.anchor === e.item.key && board.screen === subnav.anchor && (
@@ -390,8 +406,6 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
       <div className="conmain">
         <ConsoleShellContext.Provider value={ctxValue}>{children}</ConsoleShellContext.Provider>
       </div>
-      {/* goals §4: どこからでも開く目標の画面（重ね表示）。下部タブより前に置き、スマホは下部タブの上までを覆う */}
-      <GoalOverlay />
       {/* 下部タブ（スマホ常設）。PCでは打ち消しリセット(.mtab{display:none})で隠す。
           全画面再生(FullPlayOverlay/.fp)中は隠す（mobile-redesign §1-1） */}
       {!board.fullplay && (
@@ -402,7 +416,7 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
               type="button"
               className={`mtab-item${it.on ? " on" : ""}`}
               aria-current={it.on ? "page" : undefined}
-              aria-label={it.badge ? `${it.label} 未読${it.badge}件` : it.label}
+              aria-label={it.badge ? `${it.label} 未読${it.badge}件` : it.dot ? `${it.label} ふり返りがあります` : it.label}
               onClick={() => {
                 // 「コーチング」「ホーム」はboard/setpiece等の下位画面も含めて
                 // アクティブ表示になるため、再タップ判定は遷移先そのもの(=キー)と
@@ -411,12 +425,6 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
                 // hub-tiles §0-3: 同じタブの再タップは受け手（TeamHub／NotebookScreen）へも知らせる。
                 // 先の画面・詳細にいれば目次へ戻り、目次にいれば何もしない（先頭へのスクロールはここ）
                 if (board.screen === it.key) {
-                  // goals §4: 目標の重ね表示が開いているときの再タップは、重ね表示を閉じるだけ
-                  // （下の画面へは知らせない。書きかけのノートのフォームを閉じないため）
-                  if (goalsCtx.overlay) {
-                    goalsCtx.closeGoals();
-                    return;
-                  }
                   window.dispatchEvent(new CustomEvent("alfa-tabreselect", { detail: { key: it.key } }));
                   scrollActiveScreenToTop();
                   return;
@@ -429,6 +437,7 @@ export default function ConsoleShell({ children }: { children: React.ReactNode }
               {!!it.badge && it.badge > 0 && (
                 <span className="mtab-badge" aria-hidden="true">{it.badge > 9 ? "9+" : it.badge}</span>
               )}
+              {it.dot && <span className="mtab-dot" aria-hidden="true" />}
             </button>
           ))}
         </nav>

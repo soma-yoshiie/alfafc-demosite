@@ -18,6 +18,7 @@ import OtherHub from "./OtherHub";
 import { CoachLabProvider } from "./CoachLab/CoachLabProvider";
 import CoachLabScreen from "./CoachLab/CoachLabScreen";
 import ProfileScreen from "./ProfileScreen";
+import GoalsScreen from "./GoalsScreen";
 import MatchupScreen from "./matchup/MatchupScreen";
 
 /**
@@ -52,6 +53,8 @@ function renderScreen(screen: ScreenName): React.ReactNode {
       return <SettingsScreen />;
     case "profile":
       return <ProfileScreen />;
+    case "goals":
+      return <GoalsScreen />;
     case "matchup":
       return <MatchupScreen />;
     default: {

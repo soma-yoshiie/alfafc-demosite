@@ -290,16 +290,16 @@ export function HomeGoals({ playerId, variant }: { playerId: string; variant: Ho
       </div>
       {blank ? (
         <div className="hp-goalblank">
-          <p>目標はまだありません。夢から今週までの目標を決められます。</p>
+          <p>今週の目標はまだありません。1 つ決めるところから始められます。</p>
           <button
             type="button"
             className="st-btn"
             onClick={(e) => {
               e.stopPropagation();
-              goals.openGoals(playerId, "setup");
+              goals.openGoals(playerId);
             }}
           >
-            目標を決める
+            今週の目標を決める
           </button>
         </div>
       ) : (
@@ -355,11 +355,8 @@ export function HomeGoals({ playerId, variant }: { playerId: string; variant: Ho
     </>
   );
 
-  // カード全体を押すと目標の画面（中のボタンは止めて自分の行き先へ）
-  const press = (e: React.MouseEvent) => {
-    if (!blank) open();
-    else if (e.target === e.currentTarget) open();
-  };
+  // カード全体を押すと目標のタブへ移る（goal-tab §2-5。中のボタンは止めて自分の行き先へ）
+  const press = () => open();
   const cls = variant === "pc" ? "mdb-panel hp-goals" : "mh-section mh-panel hp-goals";
   return (
     <div className={cls} onClick={press}>

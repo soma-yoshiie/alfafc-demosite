@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Goal, GoalNote, PlayerGoals } from "@/lib/goals";
+import type { Goal, GoalDay, GoalNote, PlayerGoals } from "@/lib/goals";
 import { emptyGoals, newGoalId } from "@/lib/goals";
 import { sampleGoals } from "@/lib/sampleGoals";
 import { SAMPLE_PLAYERS } from "@/lib/sampleTeam";
@@ -17,20 +17,27 @@ import { useProfiles } from "./ProfileProvider";
  * 夢は進路の将来の目標（career.futureGoal）そのもの。読む・直すは ProfileProvider を通す（dream／setDream）。
  * マウント位置：ProfileProvider の内側（components/AppFlow.tsx）。
  *
- * 目標の画面（GoalBoard）をどこからでも開く状態（overlay／openGoals／closeGoals）もここに持つ。
- * 重ね表示 GoalOverlay は ConsoleShell に 1 つだけ置く。
+ * goal-tab §5-3：目標は下部タブの 1 画面（GoalsScreen）。ほかの画面からは openGoals でそのタブへ移る（重ね表示は無い）。
+ * タブの中の「見ている所」（nav：最初の画面・過去の週・見直し、開いた額縁の段）は保存せずここに持つ
+ * （タブを移って戻っても覚えている）。
  */
 
 /** 更新の自動記録（createdAt/updatedAt/updatedBy）は Provider が付けるので、渡さなくてよい */
 export type GoalInput = Omit<Goal, "createdAt" | "updatedAt" | "updatedBy" | "id"> & Partial<Pick<Goal, "id">>;
 
-/** 目標の画面の最初の行き先（重ね表示を開くとき） */
-export type GoalScreen = "ladder" | "review-week" | "review-month" | "setup";
+/** openGoals の行き先：最初の画面・先週の見直し・先月の見直し（goal-tab §5-3） */
+export type GoalScreen = "top" | "review-week" | "review-month";
 
-export interface GoalOverlayState {
-  playerId: string;
-  screen: GoalScreen;
+/** 額縁の行（開く段） */
+export type GoalRowKey = "long" | "year" | "month";
+/** タブの中の見ている所（保存しない）。top＝最初の画面、week＝過去の週（monday）、review＝見直し（which） */
+export interface GoalNav {
+  view: "top" | "week" | "review";
+  monday?: string;
+  which?: "week" | "month";
+  row: GoalRowKey | null;
 }
+const NAV_INIT: GoalNav = { view: "top", row: null };
 
 export interface GoalsContextValue {
   /** 保存されている全選手の目標（記録の無い選手は含まれない） */
@@ -56,15 +63,18 @@ export interface GoalsContextValue {
   addStaffNote: (playerId: string, goalId: string, text: string, by: string) => boolean;
   /** 大きな目標の段の表示名（空で既定に戻す） */
   setLongLabel: (playerId: string, label: string) => boolean;
-  /** はじめての設定を終えた印 */
-  setSetupDone: (playerId: string, done: boolean) => boolean;
-  /** 目標の画面の見せ方（古い保存の名残。入れ子の枠にしてからは使わない） */
-  setView: (playerId: string, view: "ladder" | "stairs") => boolean;
+  /**
+   * goal-tab §5-3：日ごとの記録（今日の箱）を直す。patch は今の値に重ねる（undefined を渡した項目は消す）。
+   * null でその日を丸ごと消す。at は今の時刻。focus も mark も無くなった日は捨てる。成否を返す
+   */
+  setDay: (playerId: string, date: string, patch: Partial<GoalDay> | null) => boolean;
 
-  /** 重ね表示（GoalOverlay）で開いている目標の画面。閉じていれば null */
-  overlay: GoalOverlayState | null;
+  /** タブの中の見ている所（保存しない）。タブを移って戻っても覚えている */
+  nav: GoalNav;
+  setNav: (patch: Partial<GoalNav>) => void;
+  resetNav: () => void;
+  /** 本人（選手）のときだけ、nav をその画面にして目標のタブへ移る。スタッフのときは何もしない */
   openGoals: (playerId: string, screen?: GoalScreen) => void;
-  closeGoals: () => void;
 }
 
 const Ctx = createContext<GoalsContextValue | null>(null);
@@ -80,11 +90,13 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
   const [goals, setGoals] = useState<Record<string, PlayerGoals>>(() => loadGoals());
   // 最新の全件。同じ tick に続けて更新しても前の更新を取りこぼさないよう、更新はこの ref を基準に同期で行う
   const ref = useRef(goals);
-  const [overlay, setOverlay] = useState<GoalOverlayState | null>(null);
+  const [nav, setNavState] = useState<GoalNav>(NAV_INIT);
 
   const auth = board.auth;
   const byRef = useRef("");
   byRef.current = auth.role === "coach" ? "staff:" + auth.name : "player";
+  const boardRef = useRef(board);
+  boardRef.current = board;
   const toastRef = useRef(board.toast);
   toastRef.current = board.toast;
   const profilesRef = useRef(profiles);
@@ -189,14 +201,22 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
     (playerId: string, label: string) => update(playerId, (cur) => ({ ...cur, longLabel: label.trim() || undefined })),
     [update]
   );
-  const setSetupDone = useCallback(
-    (playerId: string, done: boolean) =>
-      // 終えたら「途中」の印（setupStarted）も消す
-      update(playerId, (cur) => ({ ...cur, setupDone: done || undefined, setupStarted: done ? undefined : cur.setupStarted })),
-    [update]
-  );
-  const setView = useCallback(
-    (playerId: string, view: "ladder" | "stairs") => update(playerId, (cur) => ({ ...cur, view })),
+  const setDay = useCallback(
+    (playerId: string, date: string, patch: Partial<GoalDay> | null): boolean =>
+      update(playerId, (cur) => {
+        const days: Record<string, GoalDay> = { ...(cur.days ?? {}) };
+        if (patch === null) {
+          delete days[date];
+        } else {
+          const m: GoalDay = { ...days[date], ...patch, at: Date.now() };
+          // undefined を渡した項目は消す。focus も mark も無くなった日は捨てる
+          if (m.focus === undefined || !m.focus.trim()) delete m.focus;
+          if (m.mark === undefined) delete m.mark;
+          if (m.focus === undefined && m.mark === undefined) delete days[date];
+          else days[date] = m;
+        }
+        return { ...cur, days: Object.keys(days).length > 0 ? days : undefined };
+      }),
     [update]
   );
 
@@ -221,8 +241,22 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
 
   const get = useCallback((playerId: string): PlayerGoals => goals[playerId] ?? emptyFor(playerId), [goals]);
 
-  const openGoals = useCallback((playerId: string, screen: GoalScreen = "ladder") => setOverlay({ playerId, screen }), []);
-  const closeGoals = useCallback(() => setOverlay(null), []);
+  const setNav = useCallback((patch: Partial<GoalNav>) => setNavState((n) => ({ ...n, ...patch })), []);
+  const resetNav = useCallback(() => setNavState(NAV_INIT), []);
+  const openGoals = useCallback(
+    (playerId: string, screen: GoalScreen = "top") => {
+      const b = boardRef.current;
+      const a = b.auth;
+      if (a.role === "coach" || a.playerId !== playerId) return;
+      setNavState((n) =>
+        screen === "top"
+          ? { ...n, view: "top", monday: undefined, which: undefined }
+          : { ...n, view: "review", monday: undefined, which: screen === "review-month" ? "month" : "week" }
+      );
+      b.setScreen("goals");
+    },
+    []
+  );
 
   const value = useMemo<GoalsContextValue>(
     () => ({
@@ -238,15 +272,15 @@ export function GoalsProvider({ children }: { children: React.ReactNode }) {
       setReview,
       addStaffNote,
       setLongLabel,
-      setSetupDone,
-      setView,
-      overlay,
+      setDay,
+      nav,
+      setNav,
+      resetNav,
       openGoals,
-      closeGoals,
     }),
     [
       goals, get, dream, setDream, update, setGoal, removeGoal, changeGoal, completeGoal, setReview,
-      addStaffNote, setLongLabel, setSetupDone, setView, overlay, openGoals, closeGoals,
+      addStaffNote, setLongLabel, setDay, nav, setNav, resetNav, openGoals,
     ]
   );
 

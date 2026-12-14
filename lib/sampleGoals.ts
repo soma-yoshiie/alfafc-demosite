@@ -4,7 +4,7 @@
  * 投入は GoalsProvider の初回マウントだけ（保存が空・マーカー無し・名簿に p08 がいるとき）
  */
 
-import type { Goal, PlayerGoals } from "./goals";
+import type { Goal, GoalDay, GoalNote, PlayerGoals } from "./goals";
 import { monthEnd, monthOf, prevMonthOf, schoolYearEnd } from "./goals";
 import type { GoalReview } from "./goals";
 import { addDaysStr, localDateStr, weekStart } from "./dates";
@@ -41,7 +41,7 @@ export function sampleGoals(): Record<string, PlayerGoals> {
       text: "逆足でトラップする",
       period: prevMon,
       due: addDaysStr(prevMon, 6),
-      review: "half",
+      // goal-tab §5-4: 先週の見直しはまだ（開いた直後に、見直しの帯とタブの青い点が出る）
     }),
     // goals-nest §5: 過去の週の目標 7 つ（8 週前〜2 週前）と先月の目標。createdAt・updatedAt はその週の月曜の時刻
     ...(
@@ -80,5 +80,24 @@ export function sampleGoals(): Record<string, PlayerGoals> {
       updatedAt: new Date(Number(prevMonthOf(ym).slice(0, 4)), Number(prevMonthOf(ym).slice(5)) - 1, 1).getTime(),
     }),
   ];
-  return { p08: { playerId: "p08", goals, staffNotes: [], setupDone: true, updatedAt: now } };
+  // goal-tab §5-4: スタッフのひとこと（先週の目標に 1 件。先週の日曜）
+  const sun = addDaysStr(prevMon, 6);
+  const [sy, sm, sd] = sun.split("-").map(Number);
+  const staffNotes: GoalNote[] = [
+    {
+      id: "gn_p08_prev1",
+      goalId: "goal_p08_week_prev",
+      text: "逆足でも止められるようになってきた。次は、止めてから前を向くまでを速く。",
+      by: "岡本監督",
+      ts: new Date(sy, sm - 1, sd, 18, 0).getTime(),
+    },
+  ];
+  // goal-tab §5-4: 先週の火・木・土（練習ノートのある日）の今日の箱。focus はその週の目標の文
+  const prevText = "逆足でトラップする";
+  const days: Record<string, GoalDay> = {
+    [addDaysStr(prevMon, 1)]: { focus: prevText, mark: "half", at: now },
+    [addDaysStr(prevMon, 3)]: { focus: prevText, mark: "done", at: now },
+    [addDaysStr(prevMon, 5)]: { focus: prevText, mark: "half", at: now },
+  };
+  return { p08: { playerId: "p08", goals, staffNotes, days, setupDone: true, updatedAt: now } };
 }

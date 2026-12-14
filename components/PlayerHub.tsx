@@ -10,7 +10,7 @@ import { useTeam } from "./TeamProvider";
 import { useProfiles } from "./ProfileProvider";
 import { IconEdit } from "./icons";
 import { useWidth } from "./ProfileCharts";
-import { HUB_SECTIONS, HubEmpty, customGroupsOf, usePc, useTabRowMore } from "./hub/common";
+import { hubSectionsFor, HubEmpty, customGroupsOf, usePc, useTabRowMore } from "./hub/common";
 import type { HubSection, HubSectionProps, HubViewer } from "./hub/common";
 import { HubSheet } from "./hub/common";
 import { PlayerBasicForm } from "./hub/PlayerBasicForm";
@@ -233,7 +233,7 @@ export default function PlayerHub({
       {/* スマホ・狭い PC：ヘッダーカードの下の横スクロールのチップ列（44px） */}
       {chips && (
         <div className={`phubtabs${tabsMore ? " more" : ""}`} role="tablist" aria-label="セクション">
-          {HUB_SECTIONS.map(tabBtn)}
+          {hubSectionsFor(viewer).map(tabBtn)}
         </div>
       )}
 
@@ -241,7 +241,7 @@ export default function PlayerHub({
         {/* 広い PC：左の縦メニュー（160px） */}
         {sideNav && (
           <nav className="phubnav" role="tablist" aria-orientation="vertical" aria-label="セクション">
-            {HUB_SECTIONS.map(tabBtn)}
+            {hubSectionsFor(viewer).map(tabBtn)}
           </nav>
         )}
         {/* key でセクションごとに作り直す（開いていたフォームのシートを持ち越さない） */}
