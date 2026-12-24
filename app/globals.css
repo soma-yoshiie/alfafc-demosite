@@ -5272,7 +5272,7 @@ body:has(.mhead) .teamapp .dynrow select {
   color: rgba(255, 255, 255, 0.86);
   white-space: nowrap;
 }
-/* FC26リプレイ風の拡張コントロール: シークバー・時刻・速度・ボール追従 */
+/* 拡張コントロール: シークバー・時刻・速度・ボール追従 */
 .sp3dscrub {
   width: 150px;
   margin: 0 4px;
@@ -5324,10 +5324,20 @@ body:has(.mhead) .teamapp .dynrow select {
   right: 10px;
   z-index: 5;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-direction: column;
   gap: 4px;
-  max-width: 300px;
+  max-width: calc(100% - 20px);
+}
+.sp3dkick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: inherit;
+}
+.sp3dkick-types {
+  display: flex;
+  gap: 4px;
 }
 .sp3dkick .sp3dqbtn {
   background: rgba(10, 14, 12, 0.55);
@@ -5343,22 +5353,17 @@ body:has(.mhead) .teamapp .dynrow select {
   background: var(--accent);
   color: #ffffff;
 }
-.sp3dkick-hint {
-  width: 100%;
-  text-align: right;
-  font-size: 10px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
-}
+.sp3dkick-hint,
 .sp3dkick-bend {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 10px;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(10, 14, 12, 0.55);
+  font-size: 12px;
   font-weight: 700;
   color: rgba(255, 255, 255, 0.9);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 .sp3dkick-bend input {
   width: 110px;
@@ -5463,6 +5468,150 @@ body:has(.mhead) .teamapp .dynrow select {
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* ===== sp3d-models §11: 3D の表示の幅が狭いとき（.compact。620px 未満）と、指で触る端末（.touch）=====
+   再生バーは 1 段だと幅 518px が要り、スマホ（幅 366px）では再生ボタンが画面の外に出ていた。
+   1 段目＝再生・位置・時刻、2 段目＝場面の送り・速さ・ボール追従 に組み替える。
+   どちらの印も SetPiece3D.tsx が付ける（置かれた場所の幅で決めるので、PC の広い表示は変わらない） */
+.sp3dpitch.compact .sp3dplay {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  transform: none;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+.sp3dpitch.compact .sp3dpbtn {
+  flex: 0 0 auto;
+  order: 4;
+}
+.sp3dpitch.compact .sp3dpbtn.main {
+  order: 1;
+}
+.sp3dpitch.compact .sp3dscrub {
+  order: 2;
+  flex: 1 1 calc(100% - 150px);
+  width: auto;
+  min-width: 0;
+}
+.sp3dpitch.compact .sp3dtime {
+  order: 3;
+  flex: 0 0 auto;
+  min-width: 76px;
+  text-align: right;
+  font-size: 12px;
+}
+.sp3dpitch.compact .sp3dpstep {
+  order: 5;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.sp3dpitch.compact .sp3dpbtn:nth-child(3) {
+  order: 6;
+}
+.sp3dpitch.compact .sp3dspeed {
+  order: 7;
+  margin-left: auto;
+}
+.sp3dpitch.compact .sp3dpbtn.follow {
+  order: 8;
+}
+.sp3dpitch.compact .sp3dpbtn.spd,
+.sp3dpitch.compact .sp3dpbtn.follow {
+  padding: 0 10px;
+  font-size: 12px;
+}
+.sp3dpitch.compact .sp3dhint {
+  bottom: 86px;
+}
+.sp3dpitch.compact .sp3dhelp {
+  top: 56px;
+  bottom: auto;
+}
+.sp3dpitch.touch .sp3dpbtn {
+  min-width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+.sp3dpitch.touch .sp3dpbtn svg {
+  width: 16px;
+  height: 16px;
+}
+.sp3dpitch.touch .sp3dpbtn.main {
+  width: 44px;
+  height: 44px;
+}
+.sp3dpitch.touch .sp3dpbtn.spd,
+.sp3dpitch.touch .sp3dpbtn.follow {
+  padding: 0 10px;
+  font-size: 12px;
+}
+.sp3dpitch.touch .sp3dscrub {
+  height: 44px;
+}
+.sp3dpitch.touch .sp3dtime,
+.sp3dpitch.touch .sp3dpstep {
+  font-size: 12px;
+}
+.sp3dpitch.touch .sp3dhint {
+  font-size: 12px;
+}
+.sp3dpitch.compact.touch .sp3dhint {
+  bottom: 112px;
+}
+.sp3dpitch.touch .sp3dhelp {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sp3dpitch.touch .sp3dhelp-h {
+  font-size: 12px;
+}
+.sp3dpitch.touch .sp3dhelp-close {
+  min-width: 44px;
+  min-height: 44px;
+  top: 0;
+  right: 0;
+}
+/* 画質・キック調整のボタンは見た目 36px のまま、当たりだけ 44px に広げる */
+.sp3dpitch.touch .sp3dqbtn {
+  position: relative;
+  min-width: 44px;
+  min-height: 36px;
+  font-size: 12px;
+}
+.sp3dpitch.touch .sp3dqbtn::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+.sp3dpitch.touch .sp3dkick {
+  top: 64px;
+  gap: 8px;
+}
+/* つまみの当たりは 44px。帯の見た目は、ほかのボタンと同じ高さにそろえる */
+.sp3dpitch.touch .sp3dkick-hint,
+.sp3dpitch.touch .sp3dkick-bend {
+  min-height: 36px;
+  padding: 0 12px;
+}
+.sp3dpitch.touch .sp3dkick-bend input {
+  height: 44px;
+  margin: -4px 0;
+}
+/* 幅が足りないと「ボール追従」が 2 行に折れていた（帯は中央ぞろえで、画面の半分の幅で折り返す） */
+.sp3dpbtn.follow {
+  white-space: nowrap;
+}
+/* 全画面再生では、右上に題名の帯（.fptop）が重なるので、その下へ送る */
+.app.fullplay .sp3dquality {
+  top: 66px;
+}
+.app.fullplay .sp3dkick,
+.app.fullplay .sp3dpitch.touch .sp3dkick {
+  top: 118px;
 }
 
 .fmini.splock.on {

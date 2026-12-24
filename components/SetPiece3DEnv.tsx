@@ -1,26 +1,26 @@
 "use client";
 
-// セットプレー3Dの「空/環境」パーツ（空ドーム・低空の雲）。Phase5でcomponents/SetPiece3DStadium.tsx
-// （スタジアム建築物本体）から分離した。components/SetPiece3D.tsx からのみimportすること
+// セットプレー3Dの空（空ドームと低空の雲）。components/SetPiece3D.tsx からのみimportすること
 // （このファイルを他画面から静的importしない＝3D本体と同じチャンクに留め、バンドル分離を保つ）。
-// 逆方向（本ファイルがSetPiece3D.tsx/SetPiece3DStadium.tsxをimportする）は循環importになるため
-// 行わない＝共有したい純粋な数値定数は lib/setPiece3d.ts へ置く（SkyPreset等はそちらからimport）。
+// 色は光（components/sp3d/matchLight.ts の MATCH_LOOK）にそろえる。
 //
-// 性能予算: ジオメトリ・マテリアル・テクスチャはすべてモジュールスコープ/Mapキャッシュで共有し、
-// 再マウントのたびに作り直さない。空ドーム・雲は「静止」要素のためuseFrameを持たない
-// （frameloop="demand"の静止時無描画をそのまま保つ）。
+// 性能予算: ジオメトリ・マテリアル・テクスチャはモジュールで共有し、作り直さない。静止要素のため、
+// 追従（位置のコピー）のほかに useFrame は持たない。
 
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import type { SkyPreset } from "@/lib/setPiece3d";
+import { MATCH_LOOK } from "./sp3d/matchLight";
+
+/** 低い雲の色（白い雲の絵に掛ける） */
+const CLOUD_TINT = "#f2d9c0";
 
 /* ============================================================
    空ドーム: canvas 1×256の縦グラデ（天頂→地平線の暖色帯→地平線直下の淡色）を
    大球(半径260、Canvasのfar=300未満に収める)の内面(BackSide)へ貼るだけの簡易表現。
    球は「カメラに常に追従するgroup」(SkyFollow、下記)の子として原点中心に置く。
    ワールド固定(ピッチ中心)ではなく毎フレームcamera.positionへ位置を合わせるため、
-   カメラ→ドーム面の距離は常に半径260(<Canvasのfar=300)に保たれる＝カメラがGK目線や
+   カメラ→ドーム面の距離は常に半径260(カメラのfarより内側に保たれる＝カメラがGK目線や
    ゴール裏など原点から離れた視点に動いても、ドームの縁がfarでクリップされて空に
    多角形の穴が開くことがない。地平線が常にカメラの目線高さに見えるのは
    「無限遠にある空」の見え方として物理的にも正しい（現実の空も観測者の高さに応じて
@@ -30,11 +30,9 @@ import type { SkyPreset } from "@/lib/setPiece3d";
 const SKY_DOME_RADIUS = 260;
 const SKY_DOME_GEOM = new THREE.SphereGeometry(SKY_DOME_RADIUS, 24, 16);
 
-const skyTextureCache = new Map<string, THREE.CanvasTexture>();
-function getSkyTexture(preset: SkyPreset): THREE.CanvasTexture {
-  const key = `${preset.zenith}|${preset.horizonWarm}|${preset.horizonPale}`;
-  const hit = skyTextureCache.get(key);
-  if (hit) return hit;
+let skyTextureCache: THREE.CanvasTexture | null = null;
+function getSkyTexture(): THREE.CanvasTexture {
+  if (skyTextureCache) return skyTextureCache;
   const w = 1;
   const h = 256;
   const canvas = document.createElement("canvas");
@@ -45,41 +43,39 @@ function getSkyTexture(preset: SkyPreset): THREE.CanvasTexture {
     // 0=天頂(canvas上端) → 0.5=地平線(canvas中央、ドームの赤道=ワールドy=0)
     // → 1=地平線より下(隠れる側。継ぎ目を作らないためhorizonPaleのまま伸ばす)
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, preset.zenith);
-    g.addColorStop(0.27, preset.zenith);
-    g.addColorStop(0.46, preset.horizonWarm);
-    g.addColorStop(0.5, preset.horizonPale);
-    g.addColorStop(1, preset.horizonPale);
+    g.addColorStop(0, MATCH_LOOK.sky.top);
+    g.addColorStop(0.24, MATCH_LOOK.sky.top);
+    g.addColorStop(0.38, MATCH_LOOK.sky.mid);
+    g.addColorStop(0.47, MATCH_LOOK.sky.horizon);
+    g.addColorStop(0.5, MATCH_LOOK.fog);
+    g.addColorStop(1, MATCH_LOOK.fog);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  skyTextureCache.set(key, tex);
+  skyTextureCache = tex;
   return tex;
 }
 
-const skyMaterialCache = new Map<string, THREE.MeshBasicMaterial>();
-function getSkyMaterial(preset: SkyPreset): THREE.MeshBasicMaterial {
-  const key = `${preset.zenith}|${preset.horizonWarm}|${preset.horizonPale}`;
-  let m = skyMaterialCache.get(key);
-  if (!m) {
-    m = new THREE.MeshBasicMaterial({
-      map: getSkyTexture(preset),
+let skyMaterialCache: THREE.MeshBasicMaterial | null = null;
+function getSkyMaterial(): THREE.MeshBasicMaterial {
+  if (!skyMaterialCache) {
+    skyMaterialCache = new THREE.MeshBasicMaterial({
+      map: getSkyTexture(),
       side: THREE.BackSide,
       depthWrite: false,
       // スカイドームはfog対象外（仕様どおり）。霧はピッチ・スタンド側にだけ効かせ、
       // 「無限遠の背景」であるドーム自体が霧色でさらに減光されて不自然にならないようにする。
       fog: false,
     });
-    skyMaterialCache.set(key, m);
   }
-  return m;
+  return skyMaterialCache;
 }
 
-/** 空ドーム本体。静止要素のためuseFrameは持たない（frameloop="demand"のまま） */
-export function SkyDome({ preset }: { preset: SkyPreset }) {
-  return <mesh geometry={SKY_DOME_GEOM} material={getSkyMaterial(preset)} renderOrder={-10} />;
+/** 空ドーム本体。静止要素のためuseFrameは持たない */
+function SkyDome() {
+  return <mesh geometry={SKY_DOME_GEOM} material={getSkyMaterial()} renderOrder={-10} />;
 }
 
 /* ============================================================
@@ -124,23 +120,21 @@ function getCloudTexture(): THREE.CanvasTexture {
 }
 
 const CLOUD_PLANE_GEOM = new THREE.PlaneGeometry(1, 1);
-const cloudMaterialCache = new Map<string, THREE.MeshBasicMaterial>();
-function getCloudMaterial(tint: string): THREE.MeshBasicMaterial {
-  let m = cloudMaterialCache.get(tint);
-  if (!m) {
-    m = new THREE.MeshBasicMaterial({
+let cloudMaterialCache: THREE.MeshBasicMaterial | null = null;
+function getCloudMaterial(): THREE.MeshBasicMaterial {
+  if (!cloudMaterialCache) {
+    cloudMaterialCache = new THREE.MeshBasicMaterial({
       map: getCloudTexture(),
-      color: tint,
+      color: CLOUD_TINT,
       transparent: true,
       opacity: 0.8,
       depthWrite: false,
       side: THREE.DoubleSide,
-      // 雲はドームと違い実際にシーン内(有限距離)へ置くオブジェクトのため、他の構造物と同じく
-      // 霧の影響は受けたままにする（地平線付近の雲が霧に溶け込むほうが自然）
+      forceSinglePass: true, // 平らな板なので、裏と表に分けて 2 回描かなくてよい
+      // 雲はドームと違い実際にシーン内(有限距離)へ置くため、霧の影響は受けたままにする
     });
-    cloudMaterialCache.set(tint, m);
   }
-  return m;
+  return cloudMaterialCache;
 }
 
 /** 雲の配置（固定・静止）。ピッチ/スタンドの外側・空ドームの内側に収まる低空の位置に3枚 */
@@ -150,8 +144,8 @@ const CLOUD_LAYOUT: { pos: [number, number, number]; rotY: number; scale: [numbe
   { pos: [-60, 30, 160], rotY: 2.4, scale: [82, 30] },
 ];
 
-export function CloudLayer({ tint }: { tint: string }) {
-  const mat = useMemo(() => getCloudMaterial(tint), [tint]);
+function CloudLayer() {
+  const mat = getCloudMaterial();
   return (
     <group>
       {CLOUD_LAYOUT.map((c, i) => (
@@ -181,15 +175,15 @@ export function CloudLayer({ tint }: { tint: string }) {
    ここで行うのは単純な位置コピーだけ＝静止時に余計な再描画・追従計算が走ることはなく、
    demandモードの「静止時は無描画」という性能特性はそのまま保たれる。
    ============================================================ */
-export function SkyFollow({ preset, cloudTint }: { preset: SkyPreset; cloudTint: string }) {
+export function SkyFollow() {
   const followRef = useRef<THREE.Group>(null);
   useFrame(({ camera }) => {
     followRef.current?.position.copy(camera.position);
   });
   return (
     <group ref={followRef}>
-      <SkyDome preset={preset} />
-      <CloudLayer tint={cloudTint} />
+      <SkyDome />
+      <CloudLayer />
     </group>
   );
 }

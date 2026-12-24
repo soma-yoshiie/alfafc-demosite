@@ -6,7 +6,7 @@ import { useBoard } from "./BoardProvider";
 import { LAYOUT_KIND_ORDER, toLayoutKind, type LayoutKind, type PlacingRequest } from "@/lib/setPieceLayouts";
 import { buildDeliveryMove, getDelivery, type DeliveryBend } from "@/lib/setPieceDelivery";
 import { loadSpBarOpen, saveSpBarOpen } from "@/lib/storage";
-import type { BallTrajectory, PitchViewMode } from "@/lib/types";
+import type { BallTrajectory, PitchViewMode, SetPieceKind } from "@/lib/types";
 import PenControls from "./PenControls";
 import ShapesBar from "./ShapesBar";
 import {
@@ -39,6 +39,8 @@ const FORMAT_LABEL: Record<8 | 11, string> = { 8: "8人制", 11: "11人制" };
 const TRAJ_ORDER: BallTrajectory[] = ["ground", "driven", "lofted"];
 const TRAJ_LABEL: Record<BallTrajectory, string> = { ground: "グラウンダー", driven: "ライナー", lofted: "浮き球" };
 const THROWIN_TRAJ_LABEL: Record<BallTrajectory, string> = { ground: "足元へ", driven: "速く", lofted: "山なり" };
+/** 3D の「キック調整」も、同じ呼び名を使う */
+export const trajectoryLabels = (kind: SetPieceKind | undefined) => (kind === "throwin" ? THROWIN_TRAJ_LABEL : TRAJ_LABEL);
 
 /** 曲がり5段階（スローインでは出さない） */
 const BEND_ORDER: DeliveryBend[] = [-2, -1, 0, 1, 2];
@@ -53,7 +55,7 @@ const BEND_LABEL: Record<DeliveryBend, string> = {
 /** 「ボールの軌道」グループ見出しの要約（例「浮き球・右に曲げる」/「未設定」） */
 function trajSummary(kind: LayoutKind, delivery: ReturnType<typeof getDelivery>): string {
   if (!delivery) return "未設定";
-  const label = (kind === "throwin" ? THROWIN_TRAJ_LABEL : TRAJ_LABEL)[delivery.trajectory];
+  const label = trajectoryLabels(kind)[delivery.trajectory];
   if (kind === "throwin" || delivery.bend === 0) return label;
   return `${label}・${delivery.bend < 0 ? "左に曲げる" : "右に曲げる"}`;
 }
@@ -545,7 +547,7 @@ export default function SetPieceBar({
             className={`chip${delivery.trajectory === t ? " on" : ""}`}
             onClick={() => setTraj(t)}
           >
-            {(kind === "throwin" ? THROWIN_TRAJ_LABEL : TRAJ_LABEL)[t]}
+            {trajectoryLabels(kind)[t]}
           </button>
         ))}
         {kind !== "throwin" && (

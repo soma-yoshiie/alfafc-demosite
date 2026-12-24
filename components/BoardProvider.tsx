@@ -1152,6 +1152,10 @@ interface BoardContextValue {
   seek: (t: number) => void;
   applyPlayhead: (t: number) => void;
   getTime: () => number;
+  /** 再生の始まりを待たせる口（3D を開いている間だけ使う。null ならすぐ始める） */
+  preRoll: React.RefObject<null | ((go: () => void) => void)>;
+  /** 再生の進みを遅くする口：時刻 → 進む割合（3D を開いている間だけ使う。null ならそのまま） */
+  playRate: React.RefObject<null | ((t: number) => number)>;
   showPaths: boolean;
   setShowPaths: (v: boolean) => void;
   fullplay: boolean;
@@ -2447,6 +2451,7 @@ export function BoardProvider({
 
   // 場面再生時の終了時刻（nullなら最後まで）
   const playUntil = useRef<number | null>(null);
+  const playRate = useRef<null | ((t: number) => number)>(null);
 
   const tick = useCallback(
     (ts: number) => {
@@ -2455,7 +2460,7 @@ export function BoardProvider({
       if (!p.last) p.last = ts;
       const dt = ((ts - p.last) / 1000) * p.speed;
       p.last = ts;
-      p.t += dt;
+      p.t += playRate.current ? dt * playRate.current(p.t) : dt;
       const T = animTotal(stateRef.current.moves, stateRef.current.stepCount);
       const end = Math.min(T, playUntil.current ?? T);
       if (p.t >= end) {
@@ -2473,6 +2478,25 @@ export function BoardProvider({
     [applyPlayhead, stopPlay]
   );
 
+  const preRoll = useRef<null | ((go: () => void) => void)>(null);
+  /** 時計を動かし始める。始まりが 0 で待たせる口があれば、そちらが go() を呼ぶまで待つ */
+  const beginTick = useCallback(() => {
+    const p = play.current;
+    if (p.t === 0 && preRoll.current) {
+      // 待っている間も、始まりの場面と時刻を見せる（終わりまで見たあとに、もう一度押したとき）
+      applyPlayhead(0);
+      onTick.current?.(0, animTotal(stateRef.current.moves, stateRef.current.stepCount));
+      preRoll.current(() => {
+        if (!p.playing) return;
+        cancelAnimationFrame(p.raf);
+        p.last = 0;
+        p.raf = requestAnimationFrame(tick);
+      });
+      return;
+    }
+    p.raf = requestAnimationFrame(tick);
+  }, [tick, applyPlayhead]);
+
   const startPlay = useCallback(() => {
     if (!stateRef.current.moves.length) {
       showToast("先にルートを描画してください");
@@ -2484,9 +2508,9 @@ export function BoardProvider({
     play.current.playing = true;
     play.current.last = 0;
     setIsPlaying(true);
-    play.current.raf = requestAnimationFrame(tick);
+    beginTick();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick]);
+  }, [beginTick]);
 
   /** 指定場面だけを再生（動きが無ければ場面の頭出しのみ） */
   const playStep = useCallback(
@@ -2504,9 +2528,9 @@ export function BoardProvider({
       play.current.playing = true;
       play.current.last = 0;
       setIsPlaying(true);
-      play.current.raf = requestAnimationFrame(tick);
+      beginTick();
     },
-    [stopPlay, applyPlayhead, tick, setViewStep]
+    [stopPlay, applyPlayhead, beginTick, setViewStep]
   );
 
   const resetPlay = useCallback(() => {
@@ -3988,6 +4012,8 @@ export function BoardProvider({
       seek,
       applyPlayhead,
       getTime: () => play.current.t,
+      preRoll,
+      playRate,
       showPaths,
       setShowPaths,
       fullplay,

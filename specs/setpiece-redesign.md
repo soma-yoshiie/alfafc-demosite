@@ -139,6 +139,8 @@ export function buildSetPieceLayout(input: SetPieceLayoutInput): SetPieceLayout
 
 ## 13. 3D スタジアムの表示条件（2026-09-22・統括）
 
+> ※ この節は 2026-12-24 に `sp3d-models.md`（§9 スタジアム・§11 品質の段）で置き換えた。スタジアムは新しい 2 つのファイル（高／中・軽）になり、ピッチの線とゴールはいつもアプリ側が描く。下に出てくるファイルと部品（`AlfaStadium.tsx`・`StadiumBowl` など）は、もう無い。経緯の記録として残す。
+
 背景：3D（`components/SetPiece3D.tsx`）はスタジアムを 2 系統持つ。Blender 製 GLB（`public/models/stadium/ALFA_Stadium_V5_6_1_packed.glb`、描画は `components/AlfaStadium.tsx`）と、旧来のプロシージャル一式（`StadiumBowl`＋`PitchGround`＋`PitchLines`＋`Goal`×2＋`CornerFlags`＋`ApronGround`）。これまで GLB は「11 人制 かつ 高／中」のときだけだったため、既定が 8 人制の新規文書では 3D が旧スタジアムのままだった。
 
 決定：

@@ -136,9 +136,9 @@ function ImportBanner() {
 /**
  * 3D表示中に SetPieceBar の代わりに出すカメラプリセットバー（Canvas外のReact UI）。
  * 見た目は SetPieceBar 下段(.spbar-presets)と同じ .fbar/.chip/.fmini 語彙をそのまま使う。
- * 「リセット」は俯瞰45°プリセットへ再適用する（presetが既に"overhead"のときはReact state側の
- * onPreset呼び出しだけでは同値バイルアウトして何も起きないため、onResetはpreset状態を
- * "overhead"へ寄せるのと同時にSetPiece3D側のresetNonceを進め、同値でも遷移を強制する）。
+ * 視点のボタンは、いま選んでいるものをもう一度押しても、いまの盤面で視点を合わせ直す（手で回したあと・
+ * ボールを動かしたあと。同じ値の state では何も起きないので、押すたびに SetPiece3D 側の resetNonce を進める）。
+ * 「リセット」は俯瞰45°のボタンと同じ。
  */
 function CameraBar({
   preset,
@@ -200,13 +200,14 @@ export default function SetPieceBoard() {
   // 切替ビューにすぎず、盤面データ(playState/spState)そのものは変えない
   const [view, setView] = useState<"2d" | "3d">("2d");
   const [preset, setPreset] = useState<CameraPresetId>("overhead");
-  // 「リセット」クリックのたびに増える値。presetが既に"overhead"でもSetPiece3D側の
-  // プリセット遷移を強制的に再適用させるためのトリガー（CameraBar/CameraController参照）。
+  // 視点のボタンを押すたびに増える値。選んでいる視点と同じボタンでも、SetPiece3D 側に
+  // 視点を合わせ直させるためのトリガー（CameraBar/CameraController参照）。
   const [resetNonce, setResetNonce] = useState(0);
-  const handleResetCamera = () => {
-    setPreset("overhead");
+  const handlePreset = (id: CameraPresetId) => {
+    setPreset(id);
     setResetNonce((n) => n + 1);
   };
+  const handleResetCamera = () => handlePreset("overhead");
   // 操作方法ヘルプパネルの開閉。sessionStorageへ記憶する（タブを閉じるまでの簡易な永続化）。
   const [helpOpen, setHelpOpenState] = useState<boolean>(() => readStoredHelpOpen());
   const setHelpOpen = (open: boolean) => {
@@ -226,6 +227,8 @@ export default function SetPieceBoard() {
   // モードへ入る直前の表示範囲へ戻すための退避（startPlacingがfullへ強制するため）
   const prevViewRef = useRef<PitchViewMode | null>(null);
   const startPlacing = (req: PlacingRequest) => {
+    // 位置を選ぶのは 2D のピッチの上（3D を見ているときは戻る）
+    setView("2d");
     // ペン・図形が開いたままだとピッチのタップを奪い合うため、位置を選ぶモードに入る際は閉じる
     board.setPenMode(false);
     board.setShapesOpen(false);
@@ -282,7 +285,7 @@ export default function SetPieceBoard() {
       ) : (
         <CameraBar
           preset={preset}
-          onPreset={setPreset}
+          onPreset={handlePreset}
           onExit3D={() => setView("2d")}
           onReset={handleResetCamera}
           helpOpen={helpOpen}
@@ -299,7 +302,7 @@ export default function SetPieceBoard() {
         ) : (
           <SetPiece3D
             preset={preset}
-            onPreset={setPreset}
+            onPreset={handlePreset}
             resetNonce={resetNonce}
             onReset={handleResetCamera}
             helpOpen={helpOpen}
