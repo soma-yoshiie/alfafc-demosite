@@ -205,24 +205,30 @@ const SP3D_HINT_DURATION_MS = 6000;
 /** 3Dを開いたセッション初回のみtrueを返し、約6秒後に自動でfalseへ戻すフック。
  * sessionStorageに一度でも記録があれば以後は常にfalse（タブを閉じるまで再表示しない）。
  * プライベートブラウズ等でstorageが使えない環境でも表示自体は機能するよう、
- * 読み書き失敗は無視する（＝毎回表示されるだけで、機能に支障はない）。 */
+ * 読み書き失敗は無視する（＝毎回表示されるだけで、機能に支障はない）。
+ * 開発用のサーバーでは、React の StrictMode が effect を 2 回動かす。2 回目が「もう出した」と
+ * 読んでそのまま終わると、消す時計が無くなって出たままになるので、自分が出したことを ref で覚える。 */
 function useFirst3dHint(): boolean {
   const [show, setShow] = useState(false);
+  const mine = useRef(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    let alreadyShown = false;
-    try {
-      alreadyShown = window.sessionStorage.getItem(SP3D_HINT_KEY) === "1";
-    } catch {
-      alreadyShown = false;
+    if (!mine.current) {
+      let alreadyShown = false;
+      try {
+        alreadyShown = window.sessionStorage.getItem(SP3D_HINT_KEY) === "1";
+      } catch {
+        alreadyShown = false;
+      }
+      if (alreadyShown) return;
+      mine.current = true;
+      try {
+        window.sessionStorage.setItem(SP3D_HINT_KEY, "1");
+      } catch {
+        /* 無視（保存できなくても今回の表示自体はそのまま行う） */
+      }
     }
-    if (alreadyShown) return;
     setShow(true);
-    try {
-      window.sessionStorage.setItem(SP3D_HINT_KEY, "1");
-    } catch {
-      /* 無視（保存できなくても今回の表示自体はそのまま行う） */
-    }
     const timer = window.setTimeout(() => setShow(false), SP3D_HINT_DURATION_MS);
     return () => window.clearTimeout(timer);
   }, []);
