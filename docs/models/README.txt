@@ -1,11 +1,24 @@
-player.glb
-- 出所: Quaternius "Animated Men Pack" の Man モデル
-  https://poly.pizza/m/mQnGoME1ez (bundle: https://poly.pizza/bundle/Animated-Men-Pack-DAC9SDgMQT)
-- 作者: Quaternius (https://quaternius.com)
-- ライセンス: CC0 / Public Domain（配布ページに「personal and commercial projects で自由に利用可」と明記）
-  → クレジット表記義務なし・商用利用可・改変再配布可。サブスク商品への同梱に問題なし。
-- 取得日: 2026-08-25
-- 内容: リグ付き人型(31ジョイント) + アニメーション
-  (Idle / Run / Walk / Jump / Punch / Clapping / Death / RunningJump / Sitting / Standing / SwordSlash)
-- アプリ側での加工: マテリアル(Shirt/Pants等)をチームカラーへ差し替え、身長をジュニア体格へスケール、
-  キック動作はボーン(UpperLeg.R等)を手続き的に駆動。
+セットプレーデザインの 3D 表示で使うファイル（正本の仕様は specs/sp3d-models.md）
+
+■ v2/ の中身（どれも「3D」を開いたときだけ読む）
+  player.glb        選手（高）。顔 3・髪 5・半袖と長袖・ショーツ・ソックス・スパイク・手袋 × 細かさ 3 段。絵は 2048px が 4 枚
+  player-lite.glb   選手（中・軽）。細かさ 2 段。絵は 1024px
+  motions.bin       動き 32 種類（歩く・走る・蹴る・止める・頭で合わせる・投げる・キーパー ほか）
+  stadium.glb       スタジアム（高）
+  stadium-lite.glb  スタジアム（中・軽）
+  grass-*.webp      芝の色・凹凸・陰と粗さ
+  net*.webp         ゴールの網
+  ボール・ピッチの線・旗・観客・背番号・看板の文字は、ファイルではなく components/sp3d/ のコードで作っている。
+
+■ 出所と権利
+  すべてこのアプリのために作った物。購入した素材・ほかの作品から取り出した素材は入っていない。
+  - 選手の体の形（顔・手を含む）は、MakeHuman の Blender 版（MPFB 2.0.17）の基準の体から作り、減らして整えた。
+    MakeHuman の素材（基準の体・形を変えるデータ・骨の重み）は CC0（パブリックドメイン相当。表示の義務なし・商用可・
+    改変と再配布可）。https://static.makehumancommunity.org/about/license.html （2026-12-24 に確認）
+  - 服・髪・スパイク・手袋・肌と布の絵・動き・スタジアム・芝・網は、Blender と計算で新しく作った。
+  - 服の胸の印は、このアプリの印（components/BrandMark.tsx）を簡単にした物。
+  - 実在の選手・クラブのユニフォーム・メーカーの印・スタジアムは、再現していない。
+
+■ 変えるとき
+  - 骨の名前と位置（lib/sp3d/rig.ts）、部品の名前と塗りの番号・絵の割り付け（specs/sp3d-models.md §4）を守る。
+  - このリポジトリと公開サイトは、だれでも中のファイルを取り出せる。再配布してよいと確かめた素材だけを置く。
