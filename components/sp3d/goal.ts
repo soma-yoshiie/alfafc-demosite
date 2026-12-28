@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { PitchDims } from "@/lib/setPiece3d";
+import type { NetPush } from "@/lib/sp3d/ballFree";
 import type { Sp3dQuality } from "./matchLight";
 import { paint, tint, twoSided } from "./paint";
 import { prepareEnvTexture, type EnvTextures } from "./pitch";
@@ -18,6 +19,19 @@ const STAY_R = 0.022;
 /** 網の絵 1 枚ぶんの長さ（4 目 × 11cm） */
 const NET_REPEAT_M = 0.44;
 const NET_COLOR = "#dde2e8";
+/** 押された所のまわりの、網が付いてくる広さ（m）と、当たったあとに広がる揺れ（速さ m/s・1 秒の回数・消えるまで秒・消えたとみなす秒） */
+const PULL_M = 0.48;
+const RIPPLE = { speed: 7, hz: 2.3, fade: 0.42, end: 2.6 };
+/** 網の下のふちの高さ（m。地面の棒に結んである）と、押された所の高さがこれより上なら（m）、ふちからここまでで動けるようになる */
+const TIE_Y = 0.035;
+const TIE_M = [0.04, 0.3];
+const BALL_R = 0.11;
+/** ボールを包む網が丸いのは、真ん中からここ（半径に対する割合）まで。その外は、丸みに接する向きに、まっすぐすそへ下りる（ふちで段になると、糸が切れて見える） */
+const TENT = 0.72;
+/** 棒に結んだ所から、網が外へ引き出せる長さ（結んだ所からの高さに対する割合） */
+const TENT_GIVE = 1.4;
+/** 上の面と後ろの面の境（ふちの綱）の、動ける割合 */
+const RIDGE = 0.55;
 
 export interface GoalOptions {
   dims: PitchDims;
@@ -28,6 +42,11 @@ export interface GoalOptions {
 export interface Prop {
   group: THREE.Group;
   dispose(): void;
+}
+
+export interface Goal extends Prop {
+  /** ボールに押された網の形にする（ゴールの座標で書いた物）。null なら、もとの形に戻す */
+  wave(push: NetPush | null): void;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -88,7 +107,9 @@ function netSheet(
   nu: number,
   nv: number,
   at: (u: number, v: number) => THREE.Vector3,
-  uvAt: (u: number, v: number) => [number, number]
+  uvAt: (u: number, v: number) => [number, number],
+  /** 動ける割合（0 = 枠に結ばれている）を書き足す先と、その式・外向きを書き足す先と、その向き */
+  loose: { out: number[]; at: (u: number, v: number) => number; ways: number[]; way: (v: number) => THREE.Vector3 }
 ): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
@@ -97,6 +118,8 @@ function netSheet(
     for (let i = 0; i <= nu; i++) {
       const p = at(i / nu, j / nv);
       pos.push(p.x, p.y, p.z);
+      loose.out.push(loose.at(i / nu, j / nv));
+      loose.ways.push(...loose.way(j / nv).toArray());
       const t = uvAt(i / nu, j / nv);
       uv.push(t[0] / NET_REPEAT_M, t[1] / NET_REPEAT_M);
     }
@@ -121,7 +144,7 @@ function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
-export function createGoal({ dims, quality, textures }: GoalOptions): Prop {
+export function createGoal({ dims, quality, textures }: GoalOptions): Goal {
   const radial = quality === "high" ? 18 : quality === "medium" ? 12 : 8;
   const seg = quality === "high" ? 2 : 1;
   const half = dims.goalWidthM / 2 + POST_R; // 内のりが goalWidthM
@@ -159,6 +182,14 @@ export function createGoal({ dims, quality, textures }: GoalOptions): Prop {
     return V(-inner + 2 * inner * t, bend.y - 0.012 - 0.09 * k - 0.008 * S(t * 23) * k, bend.z - 0.01 + 0.07 * k);
   };
   const nu = 40 * seg;
+  const slack: number[] = [];
+  const ways: number[] = [];
+  const backLen = Math.hypot(backY, depth - topDepth);
+  /** 後ろの面と、上の面との境の、外向き */
+  const rearWay = V(0, (depth - topDepth) / backLen, backY / backLen);
+  const crest = V(0, 1, 0).add(rearWay).normalize();
+  /** ふちから中へ、動けるようになる割合 */
+  const inside = (t: number, w: number) => Math.min(1, Math.min(t, 1 - t) / w);
   const topNet = netSheet(
     nu,
     8 * seg,
@@ -168,13 +199,16 @@ export function createGoal({ dims, quality, textures }: GoalOptions): Prop {
       p.y -= 0.055 * S(PI * v) * (0.4 + 0.6 * S(PI * u)) + 0.006 * S(u * 31) * S(PI * v);
       return p;
     },
-    (u, v) => [u * 2 * inner, v * topDepth * 1.04]
+    (u, v) => [u * 2 * inner, v * topDepth * 1.04],
+    { out: slack, at: (u, v) => inside(u, 0.1) * Math.min(1, v / 0.35, RIDGE + (1 - v) / 0.35), ways, way: (v) => V(0, 1, 0).lerp(crest, Math.max(0, 2 * v - 1)).normalize() }
   );
-  const backLen = Math.hypot(backY, depth - topDepth);
+  /** 地面の近くほど、目を細かく割る（ボールは低い所に多く、棒との間で急に曲がる） */
+  const dense = (v: number) => v + (0.5 * S(PI * v)) / PI;
   const backNet = netSheet(
     nu,
     18 * seg,
-    (u, v) => {
+    (u, t) => {
+      const v = dense(t);
       const a = ridge(u);
       const b = V(-inner + 2 * inner * u, 0.035, depth - 0.015);
       const p = a.lerp(b, v);
@@ -183,7 +217,8 @@ export function createGoal({ dims, quality, textures }: GoalOptions): Prop {
       p.y = Math.max(0.03, p.y - 0.1 * k);
       return p;
     },
-    (u, v) => [u * 2 * inner, topDepth * 1.04 + v * backLen]
+    (u, v) => [u * 2 * inner, topDepth * 1.04 + dense(v) * backLen],
+    { out: slack, at: (u, v) => inside(u, 0.1) * Math.min(1, RIDGE + dense(v) / 0.14), ways, way: (v) => crest.clone().lerp(rearWay, Math.min(1, v / 0.2)).normalize() }
   );
   // 横の面：前はポスト、下は地面の枠、後ろと上は支えの線。4 つのふちから中を埋める
   const along = (pts: THREE.Vector3[]) => {
@@ -206,10 +241,16 @@ export function createGoal({ dims, quality, textures }: GoalOptions): Prop {
       p.x = s * (inner + 0.004 - 0.045 * S(PI * u) * S(PI * v) - 0.006 * S(v * 17) * S(PI * u) * S(PI * v));
       return p;
     };
-    return netSheet(16 * seg, 20 * seg, at, (u, v) => {
-      const p = at(u, v);
-      return [p.z, p.y];
-    });
+    return netSheet(
+      16 * seg,
+      20 * seg,
+      at,
+      (u, v) => {
+        const p = at(u, v);
+        return [p.z, p.y];
+      },
+      { out: slack, at: (u, v) => inside(u, 0.2) * Math.min(1, (1 - v) / 0.15), ways, way: () => V(s, 0, 0) }
+    );
   });
   const oneSide = merged([topNet, backNet, ...sides]);
   const netGeo = twoSided(oneSide);
@@ -241,10 +282,83 @@ export function createGoal({ dims, quality, textures }: GoalOptions): Prop {
   add(tint(frameGeo, "#f1f3f6"), frameMat, "goalFrame", true);
   add(tint(stayGeo, "#c3c9d1"), stayMat, "goalStays", true);
   add(tint(cordGeo, NET_COLOR), cordMat, "goalCord", false);
-  add(tint(netGeo, NET_COLOR), netMat, "goalNet", false).renderOrder = 2;
+  const netMesh = add(tint(netGeo, NET_COLOR), netMat, "goalNet", false);
+  netMesh.renderOrder = 2;
+
+  /** 押されると動く物：網と、ふちの綱。裏返した面（twoSided）は、同じ並びが後ろにもう 1 組ある */
+  const soft = [netGeo, cordGeo].map((g, cord) => {
+    const place = g.getAttribute("position") as THREE.BufferAttribute;
+    const n = cord ? place.count : slack.length;
+    const along = (i: number) => Math.floor((i * 49) / n) / 48;
+    return {
+      place,
+      still: Float32Array.from(place.array as Float32Array),
+      n,
+      loose: cord ? Array.from({ length: n }, (_, i) => RIDGE * inside(along(i), 0.1)) : slack,
+      out: cord ? Array.from({ length: n }, () => crest.toArray()).flat() : ways,
+      copies: cord ? [0] : [0, n * 3],
+    };
+  });
+  let moved = false;
+  /** 揺れが消えたあとに書いた、押された形（同じ形なら書き直さない） */
+  let kept = "";
+  /** 網の点は、ボールの真ん中から、これより近くへ入らない（m。点と点の間の面が、ボールを切らない長さ） */
+  const wrap = Math.hypot(BALL_R, inner / nu, (backLen * 1.5) / (36 * seg)) + 0.002;
+  const edge = wrap * TENT;
 
   return {
     group,
+    wave(push) {
+      const on = push !== null;
+      if (!on && !moved) return;
+      // 寄りかかって止まったボールは、そのまま網を押している
+      const form = on && push.age > RIPPLE.end ? [push.x, push.y, push.z, push.px, push.py, push.pz, push.bx, push.by, push.bz].map((v) => v.toFixed(4)).join() : "";
+      if (form && form === kept) return;
+      kept = form;
+      for (const { place, still, n, loose, out, copies } of soft) {
+        const arr = place.array as Float32Array;
+        place.needsUpdate = true;
+        if (!on) {
+          arr.set(still);
+          continue;
+        }
+        const { x, y, z, px, py, pz, bx, by, bz, age, deep } = push;
+        const turn = RIPPLE.hz * PI * 2;
+        const low = Math.min(TIE_M[1], Math.max(TIE_M[0], y - TIE_Y));
+        for (let i = 0; i < n; i++) {
+          const o = i * 3;
+          // 地面の棒から、押された所まで、まっすぐ引かれる
+          const w = loose[i] * Math.min(1, Math.max(0, still[o + 1] - TIE_Y - 0.002) / low);
+          let [dx, dy, dz] = [0, 0, 0];
+          if (w > 0) {
+            const r = Math.sqrt((still[o] - x) ** 2 + (still[o + 1] - y) ** 2 + (still[o + 2] - z) ** 2);
+            // 押された所を頂点に、すそへなめらかに広がる
+            const k = w * Math.exp(-Math.max(0, r - 0.09) / PULL_M);
+            dx = px * k;
+            dy = py * k;
+            dz = pz * k;
+            // 当たった所から広がって、消えていく揺れ（奥へ・手前へ）
+            const late = age - r / RIPPLE.speed;
+            if (late > 0) dz += w * 0.3 * deep * Math.exp(-late / RIPPLE.fade - r / 2.2) * S(turn * late) * (1 - Math.exp(-r * 4));
+            // ボールの外側を包む（ボールの影に入る点を、外へ向けて、面まで押し出す）
+            const [ex, ey, ez] = [still[o] + dx - bx, still[o + 1] + dy - by, still[o + 2] + dz - bz];
+            const h = ex * out[o] + ey * out[o + 1] + ez * out[o + 2];
+            const away = Math.sqrt(Math.max(0, ex * ex + ey * ey + ez * ez - h * h));
+            const want = away < edge ? Math.sqrt(wrap * wrap - away * away) : (wrap * wrap - edge * away) / Math.sqrt(wrap * wrap - edge * edge);
+            const more = Math.max(0, Math.min(want - h, TENT_GIVE * (still[o + 1] - TIE_Y)));
+            dx += out[o] * more;
+            dy += out[o + 1] * more;
+            dz += out[o + 2] * more;
+          }
+          for (const c of copies) {
+            arr[o + c] = still[o] + dx;
+            arr[o + c + 1] = Math.max(0.02, still[o + 1] + dy);
+            arr[o + c + 2] = still[o + 2] + dz;
+          }
+        }
+      }
+      moved = on;
+    },
     dispose() {
       for (const g of [frameGeo, stayGeo, netGeo, cordGeo]) g.dispose();
       for (const m of [frameMat, stayMat, cordMat, netMat]) m.dispose();

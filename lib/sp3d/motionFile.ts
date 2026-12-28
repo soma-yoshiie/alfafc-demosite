@@ -32,6 +32,77 @@ export interface MotionHeader {
   clips: ClipEntry[];
 }
 
+/** 左右を入れかえた写しも使う動き（名前の後ろに _m が付く）。ファイルには入れず、読んだあとに作る */
+const MIRRORED = ["header_run", "idle_stand", "idle_hips", "idle_one", "idle_ready", "idle_jockey", "flinch", "cheer", "joy", "joy_mate", "gk_down_r", "jump", "jump_late", "jump_late_b", "wall_jump", "wall_jump_b", "poke", "block", "rue_b", "joy_fist", "joy_point", "joy_wide", "joy_pump", "applaud", "hug_a", "hug_b", "hug_c", "hug_d"];
+/** 右（_r）だけを入れてある動き。左（_l）は、その写し */
+const SIDED = ["gk_dive", "gk_high", "gk_low", "gk_fall", "gk_tip", "gk_step", "gk_stepin", "gk_block"];
+/** キーパーが倒れる動きの後ろに、芝をたたいて体を起こし、座る動き（gk_down_r と、その写し）をつなぐ。[倒れる動き, つなぐ所（秒）] */
+const DOWN: [string, number][] = [
+  ["gk_dive", 2.1],
+  ["gk_high", 2.28],
+  ["gk_low", 1.97],
+  ["gk_fall", 1.86],
+];
+/** つなぎ目を混ぜる時間（秒） */
+const JOIN_S = 0.25;
+/** 反対側の骨 */
+const TWIN = JOINT_NAMES.map((n) => JOINT_NAMES.indexOf(n.endsWith("_l") ? `${n.slice(0, -2)}_r` : n.endsWith("_r") ? `${n.slice(0, -2)}_l` : n));
+
+function mirror(c: ClipData): ClipData {
+  const rot = new Float32Array(c.rot.length);
+  for (let i = 0; i < rot.length; i += 4) {
+    const j = (i >> 2) % JOINT_COUNT;
+    const s = i + (TWIN[j] - j) * 4;
+    rot[i] = c.rot[s];
+    rot[i + 1] = -c.rot[s + 1];
+    rot[i + 2] = -c.rot[s + 2];
+    rot[i + 3] = c.rot[s + 3];
+  }
+  const { ball } = c.meta;
+  return {
+    ...c,
+    name: `${c.name}_m`,
+    rot,
+    pel: c.pel.map((v, i) => (i % 3 ? v : -v)),
+    root: c.root && c.root.map((v, i) => (i % 3 === 1 ? v : -v)),
+    meta: ball ? { ...c.meta, ball: [-ball[0], ball[1], ball[2]] } : c.meta,
+  };
+}
+
+/** a の at 秒から先を、b に置き換える。基準点は、a のその場に残る */
+function join(a: ClipData, b: ClipData, at: number): ClipData {
+  const step = a.dur / (a.frames - 1);
+  const cut = Math.round(at / step);
+  const count = Math.round(b.dur / step);
+  const frames = cut + count + 1;
+  const mix = Math.max(1, Math.round(JOIN_S / step));
+  const rot = new Float32Array(frames * JOINT_COUNT * 4);
+  const pel = new Float32Array(frames * 3);
+  const root = a.root && new Float32Array(frames * 3);
+  for (let f = 0; f < frames; f++) {
+    const from = Math.min(a.frames - 1, f);
+    const to = Math.round((Math.max(0, f - cut) / count) * (b.frames - 1));
+    const u = Math.min(1, Math.max(0, f - cut) / mix);
+    const w = u * u * (3 - 2 * u);
+    for (let i = 0; i < 3; i++) {
+      pel[f * 3 + i] = a.pel[from * 3 + i] * (1 - w) + b.pel[to * 3 + i] * w;
+      if (root && a.root) root[f * 3 + i] = a.root[Math.min(from, cut + mix) * 3 + i];
+    }
+    for (let j = 0; j < JOINT_COUNT; j++) {
+      const p = (from * JOINT_COUNT + j) * 4;
+      const q = (to * JOINT_COUNT + j) * 4;
+      const o = (f * JOINT_COUNT + j) * 4;
+      let dot = 0;
+      for (let k = 0; k < 4; k++) dot += a.rot[p + k] * b.rot[q + k];
+      const s = dot < 0 ? -w : w;
+      for (let k = 0; k < 4; k++) rot[o + k] = a.rot[p + k] * (1 - w) + b.rot[q + k] * s;
+      const n = Math.hypot(rot[o], rot[o + 1], rot[o + 2], rot[o + 3]) || 1;
+      for (let k = 0; k < 4; k++) rot[o + k] /= n;
+    }
+  }
+  return { ...a, dur: (frames - 1) * step, frames, rot, pel, root };
+}
+
 export async function parseMotions(buf: ArrayBuffer, decoder: MeshoptLike): Promise<Map<string, ClipData>> {
   await decoder.ready;
   const view = new DataView(buf);
@@ -75,6 +146,21 @@ export async function parseMotions(buf: ArrayBuffer, decoder: MeshoptLike): Prom
       root: c.root ? vec3(c.root) : null,
       meta: c.meta,
     });
+  }
+  for (const name of MIRRORED) {
+    const c = out.get(name);
+    if (c) out.set(`${name}_m`, mirror(c));
+  }
+  for (const name of SIDED) {
+    const c = out.get(`${name}_r`);
+    if (c) out.set(`${name}_l`, { ...mirror(c), name: `${name}_l` });
+  }
+  for (const [name, at] of DOWN) {
+    for (const [side, down] of [["r", "gk_down_r"], ["l", "gk_down_r_m"]]) {
+      const a = out.get(`${name}_${side}`);
+      const b = out.get(down);
+      if (a && b) out.set(a.name, join(a, b, at));
+    }
   }
   return out;
 }

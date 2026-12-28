@@ -13,9 +13,10 @@ import * as THREE from "three";
 import type { PitchDims } from "@/lib/setPiece3d";
 import { createMatchLight, MATCH_LOOK, type MatchLight, type Sp3dQuality } from "./matchLight";
 import { createPitch, type Pitch } from "./pitch";
-import { createCornerFlag, createGoal, type Prop } from "./goal";
+import { netAt, type MotionPlan } from "@/lib/sp3d/motionPlan";
+import { createCornerFlag, createGoal, type Goal, type Prop } from "./goal";
 import { paint, tint } from "./paint";
-import { createStadium, STADIUM_FLOOD, type Stadium } from "./stadium";
+import { createStadium, NO_GOAL, STADIUM_FLOOD, type Stadium } from "./stadium";
 import type { Asset, EnvAsset, StadiumAsset } from "./assets";
 
 /** 霧がかかり始める距離と、いちばん濃くなる距離（m） */
@@ -137,7 +138,7 @@ function GroundFade({ from }: { from: number }) {
   return <primitive object={mesh} />;
 }
 
-function StadiumView({ asset: { data, failed }, onReady }: { asset: Asset<StadiumAsset>; onReady: () => void }) {
+function StadiumView({ asset: { data, failed }, plan, getTime, onReady }: { asset: Asset<StadiumAsset>; plan: MotionPlan; getTime: () => number; onReady: () => void }) {
   const stadium = useBuilt<Stadium>(
     () => (data ? createStadium(data.gltf, { quality: data.quality }) : null),
     (s) => s.dispose(),
@@ -148,6 +149,12 @@ function StadiumView({ asset: { data, failed }, onReady }: { asset: Asset<Stadiu
   useEffect(() => {
     if (failed) onReady();
   }, [failed, onReady]);
+  // 観客：点が入ると、入れた側の人が立って跳ねる
+  const goal = useMemo(() => plan.ball.free.find((f) => f.net)?.net ?? null, [plan]);
+  useFrame(() => {
+    const t = getTime();
+    stadium?.cheer(t, goal ? t - goal.hit : NO_GOAL, goal?.goal ?? 0);
+  });
   if (!stadium) return failed ? <GroundFade from={0} /> : null;
   return (
     <>
@@ -157,7 +164,7 @@ function StadiumView({ asset: { data, failed }, onReady }: { asset: Asset<Stadiu
   );
 }
 
-function PitchView({ dims, env, onReady }: { dims: PitchDims; env: EnvAsset; onReady: () => void }) {
+function PitchView({ dims, env, plan, getTime, onReady }: { dims: PitchDims; env: EnvAsset; plan: MotionPlan; getTime: () => number; onReady: () => void }) {
   const { camera, controls } = useThree();
   const pitch = useBuilt<Pitch>(
     () => createPitch({ dims, quality: env.quality, textures: env.textures }),
@@ -170,7 +177,7 @@ function PitchView({ dims, env, onReady }: { dims: PitchDims; env: EnvAsset; onR
     "ピッチ",
     onReady
   );
-  const goals = useBuilt<Prop[]>(
+  const goals = useBuilt<Goal[]>(
     () =>
       [1, -1].map((end) => {
         const g = createGoal({ dims, quality: env.quality, textures: env.textures });
@@ -197,6 +204,21 @@ function PitchView({ dims, env, onReady }: { dims: PitchDims; env: EnvAsset; onR
     "コーナーフラッグ"
   );
   const target = useRef(new THREE.Vector3());
+  const push = useRef({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, bx: 0, by: 0, bz: 0, age: 0, deep: 0 });
+  useFrame(() => {
+    // ゴールの網：ボールに押されて膨らみ、揺れが消えていく
+    const p = push.current;
+    const at = netAt(plan, getTime(), p);
+    if (at) {
+      p.z = p.z * at - dims.pitchLengthM / 2;
+      p.x *= at;
+      p.px *= at;
+      p.pz *= at;
+      p.bx *= at;
+      p.bz = p.bz * at - dims.pitchLengthM / 2;
+    }
+    goals?.forEach((g, i) => g.wave(at === (i ? -1 : 1) ? p : null));
+  });
   useFrame(() => {
     if (!pitch) return;
     const c = controls as unknown as { getTarget?: (out: THREE.Vector3, end: boolean) => void } | null;
@@ -217,6 +239,8 @@ export default function MatchScene({
   quality,
   env,
   stadium,
+  plan,
+  getTime,
   onReady,
 }: {
   dims: PitchDims;
@@ -224,6 +248,9 @@ export default function MatchScene({
   /** 芝と網の絵（読み終わるまで null） */
   env: EnvAsset | null;
   stadium: Asset<StadiumAsset>;
+  /** ゴールの網の揺れと、観客の喜びに使う */
+  plan: MotionPlan;
+  getTime: () => number;
   /** ピッチとスタジアムを場面に足し終えた（作れなかったときも呼ぶ） */
   onReady: () => void;
 }) {
@@ -237,8 +264,8 @@ export default function MatchScene({
   return (
     <>
       <Lights quality={quality} />
-      <StadiumView asset={stadium} onReady={onStadium} />
-      {env && <PitchView dims={dims} env={env} onReady={onPitch} />}
+      <StadiumView asset={stadium} plan={plan} getTime={getTime} onReady={onStadium} />
+      {env && <PitchView dims={dims} env={env} plan={plan} getTime={getTime} onReady={onPitch} />}
     </>
   );
 }

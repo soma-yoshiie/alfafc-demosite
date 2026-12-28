@@ -13,7 +13,6 @@ import React, {
 import type {
   Actor,
   AssignmentResponse,
-  BallTrajectory,
   BoardState,
   ChatMessage,
   ChatReads,

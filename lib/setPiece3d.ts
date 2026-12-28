@@ -158,6 +158,8 @@ export const CAMERA_TUNING = {
   smoothTime: 0.12,
   /** ドラッグ中の慣性（秒。通常よりキビキビ追従させる） */
   draggingSmoothTime: 0.05,
+  /** 回す速さは、画面の高さに合わせて決まる（高さの分だけ動かすと 1 周）。スマホの低い画面で回りすぎないように、高さをこれより低く数えない（px） */
+  rotateMinHeightPx: 640,
   /** 最小距離（m） */
   minDistance: 2,
   /** 極角の下限・上限（度）。ピッチ下・裏返り防止。

@@ -323,11 +323,16 @@ const originM = (o: Point, side: "attack" | "defense", d: Dims): Point => ({
   y: ((side === "attack" ? 100 - o.y : o.y) / 100) * d.h,
 });
 
+/** CK の球を、2 本の線から離して置く量（m） */
+const CK_BALL_M = 0.62;
+
 /** CK。役割ごとの場所は、上の表（% の座標）を使い、近すぎる所だけを離す */
 function buildCkLayout(side: "attack" | "defense", format: 8 | 11): SetPieceLayout {
   const d = DIMS[format];
   const src = CK_LAYOUTS[side][format];
-  const ball = originM(src.ball, side, d);
+  const spot = originM(src.ball, side, d);
+  // 球は、コーナーの弧（1m）の中に置く。11 人制は、上の表の 1% だと弧の外になる
+  const ball: Point = { x: Math.max(spot.x, d.w - CK_BALL_M), y: Math.min(spot.y, CK_BALL_M) };
   const isOwnKick = side === "attack";
   const tok = (p: Point, team: Team, role: Position): Tok => {
     const m = originM(p, side, d);
@@ -337,7 +342,7 @@ function buildCkLayout(side: "attack" | "defense", format: 8 | 11): SetPieceLayo
   const opp = src.opps.map((o) => tok(o, "opp", "CB"));
   // 蹴る人は、サイドラインの上でボールの後ろ
   const taker = (isOwnKick ? own : opp)[0];
-  Object.assign(taker, { x: d.w - 0.4, y: ball.y + 2.7, fixed: true, edge: true });
+  Object.assign(taker, { x: d.w - 0.4, y: spot.y + 2.7, fixed: true, edge: true });
   const keeper = isOwnKick ? opp[0] : own[own.length - 1];
   keeper.fixed = true;
   const kicking = isOwnKick ? own : opp;
@@ -414,7 +419,8 @@ function buildFkLayout(side: "attack" | "defense", format: 8 | 11, origin: Point
   // 前に残る人は、ボールと反対の側から
   const fwdXs = [mid + roomSign * d.w * 0.3, mid, mid - roomSign * d.w * 0.3, mid + roomSign * d.w * 0.15].slice(0, fwdN);
   const fwds = fwdXs.map((x, i) => D(x, restY - (big ? 5.5 : 4.5), (["ST", "LW", "RW", "CF"] as Position[])[i % 4]));
-  const def: Tok[] = [...walls, oppGk, ...fMarks, ...rMarks, ...fwds];
+  // 相手の番号は、この順に 1 から付く。キーパーを 1 番に
+  const def: Tok[] = [oppGk, ...walls, ...fMarks, ...rMarks, ...fwds];
 
   const order: Tok[] = [...walls, kicker, oppGk, ...fronts, ...fMarks, ...rebounds, ...rMarks, ...rests, ownGk, ...shorts, ...fwds];
   return finish(ball, att, def, order, side, format);

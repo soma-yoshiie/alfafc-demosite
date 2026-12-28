@@ -29,6 +29,18 @@ export interface MatchLight {
   dispose(): void;
 }
 
+let drawable: boolean | null = null;
+
+/** この端末で 3D を描けるか（WebGL2 が使えない端末では、描く部品が黙って止まり、準備中のまま終わらない） */
+export function canDraw3d(): boolean {
+  if (drawable === null) {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    drawable = !!gl;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  return drawable;
+}
+
 let softShadows: boolean | null = null;
 
 /**

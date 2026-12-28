@@ -4,10 +4,12 @@
  * 選手全員をまとめて描く部品（正本は specs/sp3d-models.md §6・§10・§11）。盤面の形を知らない。
  *
  * ・1 人 = SkinnedMesh 1 つ。全員を 1 つの useFrame で動かす
- * ・姿勢は motionPlan の sample()（時刻だけで決まる）→ pose.ts で混ぜる → 骨に書く
+ * ・姿勢は perform.ts が、最初から最後までを前もって作る（時刻だけで決まる）。画面を止めないように、
+ *   1 人ずつ裏で作り、できるまでは下書きの姿勢を出す
  * ・細かさ L0・L1・L2 はカメラからの距離で形を差し替える（境目に幅を持たせる）
  * ・クリックの当たりは見えない円柱（骨で動く形は raycast しない）
  * ・影は高と中だけ。軽は、足元の丸い影と、日の向きに伸びるだ円の影を、全員ぶん 1 回の描画にまとめる
+ * ・靴の下の暗がりは、どの品質でも出す（全員ぶんで 1 回の描画）
  */
 
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
@@ -26,9 +28,11 @@ import {
   type PlayerParts,
 } from "./playerModel";
 import { MATCH_LOOK, type Sp3dQuality } from "./matchLight";
-import { addRotation, createPose, samplePose, type ClipData, type PoseLayer } from "@/lib/sp3d/pose";
+import { createPose, samplePose, type ClipData } from "@/lib/sp3d/pose";
+import { breathe, createPerformance, type Performance } from "@/lib/sp3d/perform";
 import { ballHolder, createSample, dataPosition, sample, type MotionPlan, type Vec2 } from "@/lib/sp3d/motionPlan";
-import { jointIndex, J } from "@/lib/sp3d/rig";
+import { LOWER_JOINTS, STUD_M, soleEnds, solveFK } from "@/lib/sp3d/body";
+import { JOINT_COUNT, jointIndex } from "@/lib/sp3d/rig";
 
 export interface CrowdPlayer {
   /** motionPlan の actor の id と同じ */
@@ -65,12 +69,24 @@ export interface PlayerCrowdProps {
   dragId?: string | null;
   /** 動かしている間の位置（計画を作り直さずに追わせるとき） */
   getDragPosition?: (id: string, out: Vec2) => boolean;
+  /** 一緒に動く人（壁）の、動かした量 */
+  getDragShift?: (id: string, out: Vec2) => boolean;
   reducedMotion?: boolean;
   ballHandRef?: MutableRefObject<BallHandPosition>;
+  /** 全員の通しの姿勢が出来ているか（再生は、出来るまで少し待つ） */
+  readyRef?: MutableRefObject<boolean>;
 }
 
 /** 仕様 §11：開いた直後と操作の直後、この秒数だけ立っている人が息をする */
 const IDLE_WINDOW_S = 6;
+/**
+ * 通しの姿勢を裏で作るとき、続けて使ってよい時間（ミリ秒）。1 人ぶんを細かく分けて進め、超えたところで画面に譲る。
+ * [絵が動いている間, 止まっている間]。最後に描いてから BAKE_STILL_MS たったら、止まっているとみなす
+ */
+const BAKE_SLICE_MS = [8, 24];
+const BAKE_STILL_MS = 60;
+/** 作り終わった人が、下書きの姿勢から移るまで（秒） */
+const FADE_S = 0.2;
 /** [近づいたときに細かくする距離, 離れたときに粗くする距離] */
 const LOD_NEAR: [number, number] = [8.5, 9.8];
 const LOD_FAR: [number, number] = [27, 30];
@@ -86,6 +102,11 @@ const SHADE = (() => {
   const flat = Math.hypot(x, z);
   return { x: -x / flat, z: -z / flat, perM: flat / y, yaw: Math.atan2(z, -x), halfWidth: 0.27 };
 })();
+/** 靴の下の暗がり：幅と、靴の前後からはみ出す長さ（m）・地面に着いているときの濃さ・薄くなっていく高さ（m） */
+const SOLE_WIDTH_M = 0.25;
+const SOLE_SPILL_M = 0.09;
+const SOLE_DARK = 0.82;
+const SOLE_FADE_M = 0.022;
 const HAND_L = jointIndex("hand_l");
 const HAND_R = jointIndex("hand_r");
 const FINGERS_L = jointIndex("fingers_01_l");
@@ -95,7 +116,6 @@ const PALM = 0.75;
 /** 持ち始める前と、放したあとに、ボールの道すじとつなぐ時間（秒） */
 const HAND_IN_S = 0.15;
 const HAND_OUT_S = 0.12;
-const SPINE_2 = J.spine2;
 const noRaycast = () => {};
 
 interface Body {
@@ -110,6 +130,8 @@ interface Body {
   lod: PlayerLod;
   /** 細かさごとの形（毎コマ組み合わせを作らないように持っておく） */
   geometries: (THREE.BufferGeometry | undefined)[];
+  /** 見せている姿勢の、下書きの割合（作り終わったら、少しの間で 0 にする） */
+  rough: number;
 }
 
 function nextLod(current: PlayerLod, d: number): PlayerLod {
@@ -136,6 +158,33 @@ function createBlobTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/** 靴の下の暗がり。足 1 つに 1 枚。かかと側とつま先側を、地面からの高さで別々に薄くする（aDark） */
+function createSoles(count: number) {
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  geometry.rotateX(-Math.PI / 2);
+  const dark = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2);
+  dark.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute("aDark", dark);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    vertexShader: `attribute vec2 aDark; varying vec2 vUv; varying float vDark;
+      void main() { vUv = uv; vDark = mix(aDark.y, aDark.x, uv.y); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec2 vUv; varying float vDark;
+      void main() { vec2 p = abs(vUv - 0.5) * 2.0; float r = sqrt(sqrt(p.x * p.x * p.x * p.x + p.y * p.y * p.y * p.y)); float a = 1.0 - smoothstep(0.22, 1.0, r); gl_FragColor = vec4(0.0, 0.012, 0.0, a * vDark); }`,
+  });
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.name = "soles";
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.raycast = noRaycast;
+  mesh.renderOrder = 1;
+  return { mesh, geometry, material, dark };
+}
+
 export default function PlayerCrowd({
   assets,
   clips,
@@ -147,8 +196,10 @@ export default function PlayerCrowd({
   onFocus,
   dragId,
   getDragPosition,
+  getDragShift,
   reducedMotion = false,
   ballHandRef,
+  readyRef,
 }: PlayerCrowdProps) {
   const { gl, invalidate } = useThree();
   const shadows = quality !== "mobile";
@@ -174,7 +225,7 @@ export default function PlayerCrowd({
         const group = new THREE.Group();
         group.name = `player-${p.id}`;
         group.add(mesh, hit);
-        return { id: p.id, group, mesh, bones, skeleton, material, parts: p.parts, number: p.number, lod: 1 as PlayerLod, geometries: [] };
+        return { id: p.id, group, mesh, bones, skeleton, material, parts: p.parts, number: p.number, lod: 1 as PlayerLod, geometries: [], rough: 0 };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [assets, signature]
@@ -229,6 +280,17 @@ export default function PlayerCrowd({
     [blobs]
   );
 
+  /* ---------- 靴の下の暗がり ---------- */
+  const soles = useMemo(() => (bodies.length > 0 ? createSoles(bodies.length * 2) : null), [bodies]);
+  useEffect(
+    () => () => {
+      soles?.mesh.dispose();
+      soles?.geometry.dispose();
+      soles?.material.dispose();
+    },
+    [soles]
+  );
+
   /* ---------- 息づかい（idleClock） ---------- */
   const idle = useRef({ clock: 0, left: 0, amount: 0, lastT: Number.NaN });
   const breathing = shadows && !reducedMotion;
@@ -251,30 +313,46 @@ export default function PlayerCrowd({
     invalidate();
   }, [plan, dragId, invalidate]);
 
+  /** 全員の、通しの姿勢。割り当てが変わったら作り直す（動きの変わらない人のぶんは引き継ぐ） */
+  const before = useRef<Performance | null>(null);
+  const acting = useMemo(() => createPerformance(plan, clips, before.current), [plan, clips]);
+  /** 最後に描いた時刻（ミリ秒） */
+  const drawnAt = useRef(0);
+  useEffect(() => {
+    before.current = acting;
+    let timer = 0;
+    const step = () => {
+      const from = performance.now();
+      const slice = BAKE_SLICE_MS[from - drawnAt.current < BAKE_STILL_MS ? 0 : 1];
+      let left = 1;
+      while (left > 0 && performance.now() - from < slice) left = acting.work();
+      if (readyRef) readyRef.current = left === 0;
+      // 描き直すのは、全員ぶんが出来たときだけ（1 人出来るたびに描くと、その間は作れない）
+      if (left > 0) timer = window.setTimeout(step, 0);
+      else invalidate();
+    };
+    step();
+    return () => {
+      window.clearTimeout(timer);
+      if (readyRef) readyRef.current = true;
+    };
+  }, [acting, invalidate, readyRef]);
+
   const work = useMemo(
     () => ({
       sample: createSample(),
       pose: createPose(),
-      pool: Array.from({ length: 24 }, () => ({ clip: null as unknown as ClipData, time: 0, weight: 0, upper: false })),
-      layers: [] as PoseLayer[],
       drag: { x: 0, z: 0 },
       matrix: new THREE.Matrix4(),
       a: new THREE.Vector3(),
       b: new THREE.Vector3(),
       palm: new THREE.Vector3(),
-      used: 0,
+      G: new Float64Array(JOINT_COUNT * 4),
+      P: new Float64Array(JOINT_COUNT * 3),
+      ends: new Float64Array(6),
     }),
     []
   );
-
-  const push = (clip: ClipData, time: number, weight: number, upper: boolean) => {
-    const l = work.pool[work.used++];
-    l.clip = clip;
-    l.time = time;
-    l.weight = weight;
-    l.upper = upper;
-    work.layers.push(l);
-  };
 
   // カメラの更新（-1）のあと、ボール（-0.25）より前に動かす
   useFrame((state, delta) => {
@@ -287,8 +365,12 @@ export default function PlayerCrowd({
       if (breathing && !Number.isNaN(i.lastT)) i.left = IDLE_WINDOW_S;
       i.lastT = t;
     }
-    i.left = Math.max(0, i.left - dt);
-    const goal = breathing && i.left > 0 ? 1 : 0;
+    drawnAt.current = performance.now();
+    // 息は、全員の姿勢が出来てから（出来るまでは描き直さず、作る方を急ぐ）
+    const made = acting.done.size >= plan.tracks.size;
+    if (made) i.left = Math.max(0, i.left - dt);
+    // 再生している間は、動きの中の息だけにする
+    const goal = breathing && !moved && made && i.left > 0 ? 1 : 0;
     i.amount += THREE.MathUtils.clamp(goal - i.amount, -dt, dt);
     if (i.amount > 0) i.clock += dt;
 
@@ -310,11 +392,13 @@ export default function PlayerCrowd({
       }
     }
 
+    let fading = false;
     for (let n = 0; n < bodies.length; n++) {
       const body = bodies[n];
       const s = sample(plan, body.id, t, work.sample);
       body.group.visible = !!s;
       if (!s) {
+        soles?.dark.setXY(n * 2, 0, 0).setXY(n * 2 + 1, 0, 0);
         if (blobs) {
           work.matrix.makeScale(0, 0, 0);
           blobs.mesh.setMatrixAt(n * 2, work.matrix);
@@ -330,34 +414,28 @@ export default function PlayerCrowd({
           x = work.drag.x;
           z = work.drag.z;
         }
+      } else if (dragId && getDragShift?.(body.id, work.drag)) {
+        x += work.drag.x;
+        z += work.drag.z;
       }
 
-      /* 姿勢。立っている動きには、息づかいのぶんを別の時刻で重ねる（0 に戻れば元の姿勢そのまま） */
-      work.used = 0;
-      work.layers.length = 0;
-      // つかんでいる間は、動作の途中の姿にせず立たせる
-      const ready = grabbed ? clips.get("idle_ready") : undefined;
-      if (ready) push(ready, 0, 1, false);
-      for (let k = 0; !ready && k < s.count; k++) {
-        const l = s.layers[k];
-        const clip = clips.get(l.clip);
-        if (!clip) continue;
-        if (l.idle && i.amount > 0) {
-          push(clip, l.time, l.weight * (1 - i.amount), l.upper);
-          push(clip, l.time + i.clock, l.weight * i.amount, l.upper);
-        } else push(clip, l.time, l.weight, l.upper);
-      }
+      /* 姿勢。つかんでいる間は、動作の途中の姿にせず立たせる */
       const pose = work.pose;
-      samplePose(work.layers, pose);
-      addRotation(pose, SPINE_2, s.sway.lean, s.sway.twist, 0);
-      // 顔をボールへ（首と胸で分ける）
-      const yaw = s.look.yaw * s.look.weight;
-      const pitch = -s.look.pitch * s.look.weight;
-      addRotation(pose, J.spine3, 0, yaw * 0.2, 0);
-      addRotation(pose, J.neck, pitch * 0.4, yaw * 0.35, 0);
-      addRotation(pose, J.head, pitch * 0.6, yaw * 0.45 + s.sway.head * (1 - s.look.weight * 0.6), 0);
+      const ready = grabbed ? clips.get("idle_ready") : undefined;
+      if (ready) samplePose([{ clip: ready, time: 0, weight: 1 }], pose);
+      else {
+        // 止まっている間は、全員ぶんが出来てから、まとめてなじませる
+        if (!acting.done.has(body.id)) body.rough = 1;
+        else if (body.rough && (made || moved)) {
+          body.rough = Math.max(0, body.rough - dt / FADE_S);
+          fading = true;
+        }
+        acting.glance(body.id, t, pose, body.rough);
+      }
+      const still = ready ? 1 : s.still;
+      if (i.amount * still > 0.01) breathe(pose, i.clock, (n * 0.618) % 1, i.amount * still);
       applyPose(body.bones, pose);
-      body.group.position.set(x, 0, z);
+      body.group.position.set(x, -STUD_M, z);
       body.group.rotation.y = s.yaw;
 
       /* 細かさ */
@@ -373,6 +451,26 @@ export default function PlayerCrowd({
       const eye = state.camera.position;
       body.mesh.visible = eye.y > 2.2 || Math.hypot(eye.x - x, eye.z - z) > INSIDE_M;
 
+      if (soles) {
+        const { G, P, ends } = work;
+        const cos = Math.cos(s.yaw);
+        const sin = Math.sin(s.yaw);
+        solveFK(pose.rot, 0, pose.pel[0], pose.pel[1], pose.pel[2], LOWER_JOINTS, G, P);
+        for (const side of [0, 1] as const) {
+          soleEnds(G, P, side, ends);
+          const dx = ends[3] - ends[0];
+          const dz = ends[5] - ends[2];
+          const mx = (ends[0] + ends[3]) / 2;
+          const mz = (ends[2] + ends[5]) / 2;
+          work.matrix
+            .makeRotationY(s.yaw + Math.atan2(dx, dz))
+            .scale(work.a.set(SOLE_WIDTH_M, 1, Math.hypot(dx, dz) + SOLE_SPILL_M * 2))
+            .setPosition(x + mx * cos + mz * sin, 0.004, z - mx * sin + mz * cos);
+          soles.mesh.setMatrixAt(n * 2 + side, work.matrix);
+          const dark = (y: number) => (body.mesh.visible ? SOLE_DARK / (1 + (Math.max(0, y) / SOLE_FADE_M) ** 2) : 0);
+          soles.dark.setXY(n * 2 + side, dark(ends[1]), dark(ends[4]));
+        }
+      }
       if (blobs) {
         const hips = pose.pel[1];
         const lift = Math.max(0, hips - 1);
@@ -407,9 +505,10 @@ export default function PlayerCrowd({
       }
     }
     if (blobs) blobs.mesh.instanceMatrix.needsUpdate = true;
+    if (soles) soles.mesh.instanceMatrix.needsUpdate = soles.dark.needsUpdate = true;
 
-    // 時刻が進んでいる間と、息をしている間だけ描き続ける
-    if (moved || i.amount > 0 || goal > 0) state.invalidate();
+    // 時刻が進んでいる間・息をしている間・下書きから移っている間だけ描き続ける
+    if (moved || i.amount > 0 || (made && i.left > 0) || fading) state.invalidate();
   }, -0.5);
 
   return (
@@ -423,6 +522,7 @@ export default function PlayerCrowd({
         />
       ))}
       {blobs && <primitive object={blobs.mesh} />}
+      {soles && <primitive object={soles.mesh} />}
     </group>
   );
 }

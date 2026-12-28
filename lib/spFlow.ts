@@ -645,6 +645,9 @@ function rdp(pts: Point[], tol: number): Point[] {
 /** 攻めるゴールの y（味方は 100、相手は 0） */
 export const goalY = (who: Who | null): 0 | 100 => (who != null && !isOwn(who) ? 0 : 100);
 
+/** いまのボールを蹴る人。置いてあるボールなら、キックする人 */
+export const kickerOf = (base: FlowBase, pose: Pose): Who | null => pose.holder ?? (pose.dead ? takerOf(base) : null);
+
 /** ゴールの中へ離したか。slackM = 指の太さのぶんの余り（m） */
 export function goalAt(p: Point, d: PitchDims, slackM: number): 0 | 100 | null {
   const x = (Math.abs(p.x - 50) * d.pitchWidthM) / 100;
@@ -700,6 +703,9 @@ export function isKeeper(base: FlowBase, who: Who): boolean {
   return me != null && distM(me, goal, d) < 9 && opps.every((o) => distM(o, goal, d) >= distM(me, goal, d) - 1e-9);
 }
 
+/** 自分が守るゴールの前で離した時に、キーパーへ戻すとみなす、キーパーからの離れ（m） */
+const BACK_M = 8;
+
 export interface Drop {
   /** ball = ボールをつかんだ／body = ボールを持っている人をつかんだ */
   grabbed: "ball" | "body";
@@ -717,12 +723,18 @@ export function judge(base: FlowBase, pose: Pose, drop: Drop): { ball: FlowBall;
   const from = pose.dead || by == null ? pose.ball : (pose.at(by) as Point);
   const end = last(drop.pts);
   const goal = goalAt(end, d, drop.slackM);
-  if (goal != null) {
+  // ゴールの前で離しても、シュートにしない時が 2 つある：蹴る側が守るゴール（そこのキーパーへ戻す）と、味方のキーパーの上（相手の球を捕る）
+  const kicker = kickerOf(base, pose);
+  const home = goal != null && kicker != null && goal !== goalY(kicker);
+  const gk = goal == null ? null : (everyone(base).find((w) => w !== by && isOwn(w) === (goal === 0) && isKeeper(base, w)) ?? null);
+  const held = drop.over != null && drop.over !== by ? drop.over : null;
+  if (goal != null && !home && !(goal === 0 && held != null && held === gk)) {
     const to = goalPoint(end.x, goal, d);
     const shot: FlowBall = { kind: "shot", by, to: "goal", path: arc(from, to, bend(drop.pts, d), d), trajectory: "driven", pace: 1, ease: "linear" };
     return { ball: shot, receiver: null };
   }
-  const over = drop.over != null && drop.over !== by ? drop.over : null;
+  const near = home && drop.grabbed === "ball" && gk != null ? pose.at(gk) : undefined;
+  const over = held ?? (near && distM(near, end, d) < BACK_M ? gk : null);
   if (distM(from, end, d) < Math.max(1.2, drop.slackM * 0.8)) return null;
   if (over == null && drop.grabbed === "body" && !pose.dead && by != null) {
     const path = tidyPath([from, ...drop.pts], d);

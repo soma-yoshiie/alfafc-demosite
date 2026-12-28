@@ -64,6 +64,13 @@ export default function RenderGate({
   useEffect(() => {
     if (ready) invalidate();
   }, [ready, invalidate]);
+  // ほかのアプリから戻ったときなど、端末が描く面を作り直したら、止まっていても描き直す
+  useEffect(() => {
+    const el = gl.domElement;
+    const again = () => invalidate();
+    el.addEventListener("webglcontextrestored", again);
+    return () => el.removeEventListener("webglcontextrestored", again);
+  }, [gl, invalidate]);
 
   /** 光の数・影の有無・映り込み（無ければ空）。替わると、全部の材質が別の計算式になる */
   const lights = (): string => {

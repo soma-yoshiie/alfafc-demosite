@@ -24,8 +24,10 @@ import {
   drawBall,
   drawRun,
   everyone,
+  goalY,
   isOwn,
   judge,
+  kickerOf,
   moveEnd,
   relink,
   setBend,
@@ -420,6 +422,8 @@ export default function SpField({ flow, carry, stage, canEdit: mayEdit, moveMode
     // 曲がりは、なぞった線だけで測る（ボールは選手の右上に見えているので、選手の真ん中から測ると、まっすぐ引いても曲がる）
     const trail: Point[] = [toB(start.x + off.x, start.y + off.y)];
     let made: ReturnType<typeof judge> = null;
+    const by = kickerOf(base, from);
+    const goals: (0 | 100)[] = by == null ? [100, 0] : [goalY(by)];
     const old = list[at]?.ball;
     setHide(old ? [{ k: at, who: null }, ...(old.kind === "pass" && old.to != null ? [{ k: at, who: old.to as Who }] : [])] : []);
     return {
@@ -437,7 +441,7 @@ export default function SpField({ flow, carry, stage, canEdit: mayEdit, moveMode
           runs: b && to != null ? [[from.at(to) as Point, last(b.path)]] : [],
           ghost: grabbed === "body" ? origin : null,
           ring: to != null ? (from.at(to) as Point) : over != null ? (from.at(over) as Point) : null,
-          goals: [100, 0],
+          goals,
           shot: b?.kind === "shot",
           k: camRef.current!.k,
           disc,
@@ -515,7 +519,7 @@ export default function SpField({ flow, carry, stage, canEdit: mayEdit, moveMode
           runs: run ? [run.path] : [],
           ghost: null,
           ring: nb.kind === "pass" && nb.to != null ? (w.poses[hit.k].at(nb.to as Who) as Point) : null,
-          goals: hit.type === "end" && nb.kind !== "dribble" ? [100, 0] : [],
+          goals: hit.type === "end" && nb.kind !== "dribble" ? (nb.by == null ? [100, 0] : [goalY(nb.by)]) : [],
           shot: nb.kind === "shot",
           k: camRef.current!.k,
           disc,

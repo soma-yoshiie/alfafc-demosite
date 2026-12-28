@@ -3,7 +3,7 @@
  *
  * 面は 1 枚の円（半径 100m）。線は板を重ねず、塗りの式の中で「左右・上下の対称」を使って距離を
  * 計算して描く（どれだけ寄っても継ぎ目とぼやけが出ない）。線の寸法は lib/setPiece3d.ts の
- * PitchDims と buildPitchMarkings に合わせてある。ペナルティアークはここで足している。
+ * PitchDims に合わせてある。ペナルティアークはここで足している。
  * 芝の絵は Blender で葉を 1 本ずつ植えて焼いた 0.5m 四方（public/models/v2/grass-*.webp）。
  */
 import * as THREE from "three";
@@ -149,6 +149,16 @@ float lineCover(vec2 p, vec2 dx, vec2 dy) {
 const vec3 PAINT = vec3(0.66, 0.69, 0.64);
 `;
 
+/**
+ * 日の影を、物のすぐ下から出す。影の「ずらし」（上着に影の砂目が出るのを防ぐ値）が付いたままだと、
+ * 高さ 8cm までの物が芝に影を落とさず、靴が浮いて見える。芝は影を落とす側ではないので、ずらしは要らない
+ */
+const CLOSE_SHADOW = /* glsl */ `#include <shadowmap_vertex>
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * worldPosition;
+  vDirectionalShadowCoord[ 0 ].z -= directionalLightShadows[ 0 ].shadowBias;
+#endif`;
+
 export interface PitchOptions {
   dims: PitchDims;
   quality: Sp3dQuality;
@@ -197,7 +207,8 @@ export function createPitch({ dims, quality, textures }: PitchOptions): Pitch {
     Object.assign(shader.uniforms, uniforms, maps);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vGround;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xyz;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xyz;")
+      .replace("#include <shadowmap_vertex>", CLOSE_SHADOW);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
@@ -385,7 +396,8 @@ function createBlades(shared: Record<string, THREE.IUniform>) {
         green *= mix(vec3(1.0), vec3(1.25, 1.12, 0.7), step(0.9, aTuft.w));
         vBlade = mix(green * (0.5 + 1.45 * aT) * (0.82 + 0.36 * fract(aTuft.w * 7.3)), PAINT * (0.78 + 0.2 * aT), line);
         `
-      );
+      )
+      .replace("#include <shadowmap_vertex>", CLOSE_SHADOW);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vBlade;")
       .replace("#include <map_fragment>", "diffuseColor.rgb = vBlade;")

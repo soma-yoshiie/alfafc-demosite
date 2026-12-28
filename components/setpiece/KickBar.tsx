@@ -30,7 +30,7 @@ export function KickBend({ kick }: { kick: Kick }) {
     <label className="sp3dplay spbend">
       曲がり
       <span>左</span>
-      <input ref={input} className="sp3dscrub" type="range" aria-label="曲がり" min={-0.7} max={0.7} step={0.02} value={kick.curve} onChange={(e) => kick.aim(kick.step, { curve: parseFloat(e.target.value) })} />
+      <input ref={input} className="sp3dscrub" type="range" aria-label="曲がり" min={-0.7} max={0.7} step={0.02} value={kick.curve} onChange={(e) => kick.tune({ curve: parseFloat(e.target.value) })} />
       <span>右</span>
     </label>
   );

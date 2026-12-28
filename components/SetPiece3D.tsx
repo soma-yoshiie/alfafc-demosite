@@ -51,7 +51,7 @@ import { KickBar, KickBend } from "./setpiece/KickBar";
 import Sp3dHelp from "./setpiece/Sp3dHelp";
 import type { Kick } from "./setpiece/useKick";
 import { getNumberInk, type PlayerColors } from "./sp3d/playerModel";
-import { MATCH_LOOK, softShadowsWork } from "./sp3d/matchLight";
+import { MATCH_LOOK, canDraw3d, softShadowsWork } from "./sp3d/matchLight";
 import type { ClipData } from "@/lib/sp3d/pose";
 
 /** 後退の限界と奥の切り取り面（スタジアムの大きさから。読み込みの前後で変わらない） */
@@ -260,22 +260,34 @@ function MoveLine3D({
   color,
   dims,
   flight,
+  stale,
 }: {
   move: Move;
   color: string;
   dims: PitchDims;
   /** ボールの線は、3D のボールが実際に通る所へ引く（盤面の線は、持つ人の 3m 先から始まるため） */
   flight?: BallFlight;
+  /** flight が、いまの線より古い（つまみで曲げている間）。ボールの出る所だけを合わせて、盤面の線を引く */
+  stale: boolean;
 }) {
   // drei の Line は、点の並びが新しくなるたびに材質も捨てて作り直す。線が変わったときだけ、新しい並びを渡す
   const pts = useMemo(() => {
     if (!flight) return move.path.map((p) => floorPoint(boardToWorld(p, dims)));
     const at = { x: 0, y: 0, z: 0 };
+    if (stale) {
+      const line = move.path.map((p) => boardToWorld(p, dims));
+      flight.at(0, at);
+      const [dx, dz] = [at.x - line[0].x, at.z - line[0].z];
+      return line.map((p, i) => {
+        const k = 1 - i / Math.max(1, line.length - 1);
+        return floorPoint({ x: p.x + dx * k, z: p.z + dz * k });
+      });
+    }
     return Array.from({ length: FLIGHT_POINTS + 1 }, (_, i) => {
       flight.at((flight.reach * i) / FLIGHT_POINTS, at);
       return floorPoint(at);
     });
-  }, [move.path, flight, dims]);
+  }, [move.path, flight, stale, dims]);
   if (pts.length < 2) return null;
   const dashed = moveKind(move) === "pass";
   return (
@@ -293,7 +305,7 @@ function MoveLine3D({
   );
 }
 
-function MovesFloor({ dims, plan, step }: { dims: PitchDims; plan: MotionPlan; step: number }) {
+function MovesFloor({ dims, plan, step, stale }: { dims: PitchDims; plan: MotionPlan; step: number; stale: boolean }) {
   const board = useBoard();
   const moves = board.state.moves.filter((m) => (m.step ?? 0) === step);
   return (
@@ -305,6 +317,7 @@ function MovesFloor({ dims, plan, step }: { dims: PitchDims; plan: MotionPlan; s
           color={actorColor(m.actor, board.state.slots)}
           dims={dims}
           flight={flightOf(plan, ballMovesOf(board.state.moves).indexOf(m))}
+          stale={stale}
         />
       ))}
     </group>
@@ -326,8 +339,9 @@ const SKIN = ["#e8b894", "#d39b73", "#a5714c"];
 const HAIR = ["#241c17", "#3a281d", "#5a3d2a"];
 const GEAR = { boots: "#1b1e24", boots2: "#e9edf2", gloves: "#f2f4f6", gloves2: "#1f6bff" };
 
-/** seed（並びの番号）だけで決まる見た目。同じ選手はいつも同じ顔になる */
-function crowdPlayer(id: string, kit: KitName, number: string, seed: number): CrowdPlayer {
+/** チームと背番号だけで決まる見た目。同じ番号の選手は、どの盤面でも同じ顔になる（番号が無ければ、並びの番号 index から） */
+function crowdPlayer(id: string, kit: KitName, number: string, index: number): CrowdPlayer {
+  const seed = (parseInt(number, 10) || index) + (kit === "opp" || kit === "oppgk" ? 11 : 0);
   return {
     id,
     number,
@@ -399,18 +413,21 @@ function FallbackPlayers({
    ・再生の前：助走のぶん -leadIn → 0（待たせる口 preRoll。時刻の表示は 0.0 のまま）
    ・止まっていて時計が 0：-leadIn（助走の前の立ち方）
    ・終わり：時計が total で止まったら total → plan.end まで進めて止める
+   ・始めから再生するとき、全員の姿勢がまだ出来ていなければ、出来るまで待ってから動かす（HOLD_S まで）
    ============================================================ */
+const HOLD_S = 1.6;
 function useViewClock(
   plan: MotionPlan,
   time: ViewTimeline,
   reducedMotion: boolean,
-  invalidateRef: React.RefObject<(() => void) | null>
+  invalidateRef: React.RefObject<(() => void) | null>,
+  readyRef: React.RefObject<boolean>
 ) {
   const board = useBoard();
   const latest = useRef({ board, plan, time, reducedMotion });
   latest.current = { board, plan, time, reducedMotion };
   const view = useRef(board.getTime() > 0 ? time.toView(board.getTime()) : -plan.leadIn);
-  const wait = useRef<{ elapsed: number; go: () => void } | null>(null);
+  const wait = useRef<{ elapsed: number; held: number; go: () => void } | null>(null);
 
   const playRate = board.playRate;
   useEffect(() => {
@@ -423,7 +440,7 @@ function useViewClock(
   const preRoll = board.preRoll;
   useEffect(() => {
     preRoll.current = (go) => {
-      if (latest.current.plan.leadIn > 0) wait.current = { elapsed: 0, go };
+      if (latest.current.plan.leadIn > 0 || !readyRef.current) wait.current = { elapsed: 0, held: 0, go };
       else go();
     };
     return () => {
@@ -432,7 +449,7 @@ function useViewClock(
       wait.current?.go();
       wait.current = null;
     };
-  }, [preRoll]);
+  }, [preRoll, readyRef]);
   useEffect(() => {
     if (!board.isPlaying) wait.current = null; // 待っている間の停止
   }, [board.isPlaying]);
@@ -450,8 +467,9 @@ function useViewClock(
       let ended = false;
       const w = wait.current;
       if (w && t === 0) {
-        w.elapsed += dt * b.speed;
-        if (w.elapsed >= p.leadIn) {
+        if (!readyRef.current && w.held < HOLD_S) w.held += dt;
+        else w.elapsed += dt * b.speed;
+        if (w.elapsed >= p.leadIn && (readyRef.current || w.held >= HOLD_S)) {
           wait.current = null;
           w.go();
         } else v = w.elapsed - p.leadIn;
@@ -473,7 +491,7 @@ function useViewClock(
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [invalidateRef]);
+  }, [invalidateRef, readyRef]);
 
   return useMemo(() => () => view.current, []);
 }
@@ -526,6 +544,8 @@ export interface Drag3DState {
   at: Vec2;
   /** タッチラインに沿ってだけ動かす（スローインの人とボール） */
   alongLine: boolean;
+  /** 一緒に動かす人（3D の壁は、盤面より詰めて並べているので、並んだまま動かす） */
+  mates: string[];
 }
 
 /** キック調整で押した所。放すまでに動いたら、視点の操作とみなす */
@@ -744,6 +764,11 @@ function CameraController({
 }) {
   const board = useBoard();
   const { camera, invalidate, size } = useThree();
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.azimuthRotateSpeed = controls.polarRotateSpeed = Math.min(1, size.height / CAMERA_TUNING.rotateMinHeightPx);
+  }, [controlsRef, size.height]);
   // 遷移開始時点の最新state("s"を読むためだけ。依存配列には入れず、preset変更時にのみ読む)
   const stateRef = useRef(board.state);
   stateRef.current = board.state;
@@ -1079,6 +1104,8 @@ function KeyboardFlyController({
       shiftRef.current = e.shiftKey;
       if (e.repeat || e.isComposing) return;
       if (isEditableEventTarget(e.target)) return;
+      // ⌘S・Ctrl+R などは、ブラウザのもの
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const code = e.code;
       if (code === "KeyR") {
         // Rはcontrols.enabled===falseの間（ドラッグ中断でstaleになったケース含む）でも
@@ -1107,6 +1134,8 @@ function KeyboardFlyController({
       // 来ても必ずpressedRef から取り除く（そうしないと「離しても動き続ける」スタックの
       // 原因になる。Setからの削除は未追加キーに対しても無害なno-op）
       pressedRef.current.delete(e.code);
+      // ⌘ を押している間に離したキーは、離したことが届かない
+      if (e.key === "Meta") pressedRef.current.clear();
     };
     const onBlur = () => clearAll();
     const onVisibility = () => {
@@ -1162,6 +1191,8 @@ function KeyboardFlyController({
     // みなして速度を捨て、通常フレームも0.1秒で頭打ちにして移動量を有界にする。
     if (delta > 0.5) {
       v.set(0, 0, 0);
+      // 止まっていた絵を、キーで動かし始めるときも、ここを通る。次のコマから動く
+      if (hasInput) invalidate();
       return;
     }
     const dt = Math.min(delta, 0.1);
@@ -1260,21 +1291,21 @@ function Scrub({ time }: { /** 盤面の時刻と 3D の時刻の対応。つま
   );
 }
 
-/** ボール追従カメラ。注視点をボールへ滑らかに寄せる。
- * drei CameraControlsは position = target + spherical(距離・角度) という内部モデルを持つため
- * （node_modules/camera-controls/dist/camera-controls.module.js update()参照）、setTarget()で
- * 注視点だけを動かせば、距離・角度（＝球面座標オフセット）が変わらない限りカメラ位置も
- * 自動的に同じ差分だけ追従する＝「見ている角度・距離」を保ったまま追いかける、という
- * 旧実装（target/position両方を手動で同量シフト）と同じ結果を1回のAPI呼び出しで得られる。
- * enableTransition=falseで呼ぶ（このuseFrame自身が毎フレームk倍率で寄せる自前の補間を
- * 持っているため、CameraControls側のsmoothTimeを二重に掛けない）。追従中でもドラッグで
- * 角度・ズームを変えられる（controls.enabledは選手やボールをつかんでいる間だけfalse）。 */
+/** カメラごとボールに付いていく視点。ほかの視点は、立っている所を変えずに、目で追う（放送カメラ・人の目の高さの視点） */
+const FOLLOW_ALONG: readonly CameraPresetId[] = ["overhead", "replay"];
+/**
+ * ボールを追う。見ている所を、ボールへなめらかに寄せる。
+ * 見下ろす視点は、角度と距離を保ってカメラごと動かす（moveTo）。首だけ振る（setTarget）と、コートが回って見える。
+ * 追っている間も、指で角度や寄りを変えられる（選手やボールをつかんでいる間だけ、視点は動かない）。
+ */
 function FollowBallController({
   on,
+  preset,
   controlsRef,
   ballRef,
 }: {
   on: boolean;
+  preset: CameraPresetId;
   controlsRef: React.RefObject<CameraControlsImpl | null>;
   /** 今描いているボールの位置（BallView が書く） */
   ballRef: React.RefObject<Vec3>;
@@ -1296,10 +1327,11 @@ function FollowBallController({
     ) {
       return;
     }
-    const k = Math.min(1, delta * 6);
+    const k = 1 - Math.exp(-6 * Math.min(delta, 0.05));
     const nx = currentTarget.current.x + (wx - currentTarget.current.x) * k;
     const nz = currentTarget.current.z + (wz - currentTarget.current.z) * k;
-    void controls.setTarget(nx, currentTarget.current.y, nz, false);
+    if (FOLLOW_ALONG.includes(preset)) void controls.moveTo(nx, currentTarget.current.y, nz, false);
+    else void controls.setTarget(nx, currentTarget.current.y, nz, false);
     invalidate();
   });
   return null;
@@ -1308,16 +1340,7 @@ function FollowBallController({
    本体
    ============================================================ */
 
-export default function SetPiece3D({
-  preset,
-  resetNonce,
-  onReset,
-  follow,
-  kick,
-  kicker,
-  helpOpen,
-  onCloseHelp,
-}: {
+interface SetPiece3DProps {
   preset: CameraPresetId;
   /** 視点のボタンを押すたびに増える値。同じ視点をもう一度押したときも合わせ直す（CameraController） */
   resetNonce: number;
@@ -1332,7 +1355,23 @@ export default function SetPiece3D({
   /** 操作方法を重ねる（スマホだけ。PC は、右の列にいつも出している） */
   helpOpen: boolean;
   onCloseHelp: () => void;
-}) {
+}
+
+export default function SetPiece3D(props: SetPiece3DProps) {
+  const [drawable] = useState(canDraw3d);
+  if (drawable) return <Stage3D {...props} />;
+  return (
+    <div className="pitchwrap sp3dwrap">
+      <div className="pitch sp3dpitch">
+        <div className="spplace" role="status">
+          <span>この端末では、3D を表示できません。「動き」の段で、同じ動きを上から見られます。</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Stage3D({ preset, resetNonce, onReset, follow, kick, kicker, helpOpen, onCloseHelp }: SetPiece3DProps) {
   const board = useBoard();
   const reducedMotion = usePrefersReducedMotion();
   const [quality, setQuality] = useSp3dQuality();
@@ -1380,22 +1419,27 @@ export default function SetPiece3D({
   const env = useEnvTextures(quality);
   const stadium = useStadiumAsset(quality);
 
-  /* 動きの割り当て：配置や動きが変わったときだけ作り直す（指で動かしている間は、盤面が変わらない） */
+  /* 動きの割り当て：配置や動きが変わったときだけ作り直す（指で動かしている間は、盤面が変わらない。
+     キック調整のつまみを動かしている間は、線だけを変えて、割り当ては離すまで前のまま） */
   const [dragging, setDragging] = useState<Actor | null>(null);
-  const { moves, slots, ball, holder, stepCount, setPiece, players } = board.state;
+  const { slots, players } = board.state;
   const opponents = board.state.opponents;
+  const acted = useRef(board.state);
+  // stateRef は 1 回前の盤面のことがある（描画のあとに写される）ので、いまの state から作る
+  if (!kick.tuning) acted.current = board.state;
+  const from = acted.current;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const time = useMemo(() => boardTimeline(board.state, dims), [moves, stepCount, dims]);
+  const time = useMemo(() => boardTimeline(from, dims), [from.moves, from.stepCount, dims]);
   const plan = useMemo(
-    // stateRef は 1 回前の盤面のことがある（描画のあとに写される）ので、いまの state から作る
-    () => planMotion(buildPlanInput(board.state, dims, motions ?? new Map<string, ClipData>(), time)),
+    () => planMotion(buildPlanInput(from, dims, motions ?? new Map<string, ClipData>(), time)),
     // 時刻や選択だけの変化では作り直さない
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [time, slots, opponents, ball, holder, setPiece, players, motions]
+    [time, from.slots, from.opponents, from.ball, from.holder, from.setPiece, from.players, motions]
   );
 
   const invalidateRef = useRef<(() => void) | null>(null);
-  const getTime = useViewClock(plan, time, reducedMotion, invalidateRef);
+  const posedRef = useRef(true);
+  const getTime = useViewClock(plan, time, reducedMotion, invalidateRef, posedRef);
   const controlsRef = useRef<CameraControlsImpl | null>(null);
 
   /* 見た目の一覧（味方は盤面の枠の番号、相手は opp＋番号。空き枠は出さない） */
@@ -1407,7 +1451,7 @@ export default function SetPiece3D({
       list.push(crowdPlayer(String(i), s.role === "GK" ? "gk" : "own", number == null ? "" : String(number), i));
     });
     const keeper = findOppKeeper(opponents ?? []);
-    (opponents ?? []).forEach((o, i) => list.push(crowdPlayer(`opp${i}`, i === keeper ? "oppgk" : "opp", o.label, i + 11)));
+    (opponents ?? []).forEach((o, i) => list.push(crowdPlayer(`opp${i}`, i === keeper ? "oppgk" : "opp", o.label, i)));
     return list;
   }, [slots, players, opponents]);
 
@@ -1419,6 +1463,13 @@ export default function SetPiece3D({
     if (!d) return false;
     out.x = d.at.x;
     out.z = d.at.z;
+    return true;
+  };
+  const getDragShift = (id: string, out: Vec2) => {
+    const d = dragRef.current;
+    if (!d || !d.mates.includes(id)) return false;
+    out.x = d.at.x - d.seen.x;
+    out.z = d.at.z - d.seen.z;
     return true;
   };
   const getDragBall = (out: Vec3) => {
@@ -1451,7 +1502,6 @@ export default function SetPiece3D({
     // 飛んでいる途中のボールはつかめない
     if (grabbed === "ball" && plan.ball.flights.some((f) => t > f.start && t < f.end)) return;
     e.stopPropagation();
-    const st = board.state;
     // 投げる前のボールは手の中にある。人ごと、タッチラインに沿って動かす
     const thrower = plan.actions.find((a) => a.taker && a.clip === "throw_in" && t < a.contact);
     const throwing = !!thrower && (grabbed === "ball" || String(grabbed) === thrower.actorId);
@@ -1465,6 +1515,7 @@ export default function SetPiece3D({
       now: { x: e.clientX, y: e.clientY },
       moved: false,
       alongLine: throwing,
+      mates: plan.walls.find((w) => t < w.until && w.ids.includes(String(actor)))?.ids.filter((id) => id !== String(actor)) ?? [],
       grab: { x: e.point.x - at.x, y: e.point.y, z: e.point.z - at.z },
       seen: { x: at.x, z: at.z },
       at: { x: at.x, z: at.z },
@@ -1500,20 +1551,22 @@ export default function SetPiece3D({
       if (d.actor === "ball") return;
     }
 
-    const own = typeof d.actor === "number";
-    const base = own ? st.slots[d.actor as number] : (st.opponents ?? [])[oppIndex(d.actor)];
-    if (!base) return;
-    // 蹴る人は、見えていた所（ボールの後ろ）が盤面の位置とは違うので、放した所をそのまま盤面の位置にする
-    const spot = shift(kicks ? from : base, 1);
-    if (own) board.moveSlot(d.actor as number, spot.x, spot.y, st.slots[d.actor as number].role);
-    else board.moveOpponent(oppIndex(d.actor), spot.x, spot.y);
-    // 走る線も一緒に動かす（蹴る人・投げる人は、走り出す所だけ）
-    const mine = st.moves.filter((m) => m.actor === d.actor).sort((a, b) => absStart(st.moves, a) - absStart(st.moves, b));
-    mine.forEach((m, k) => {
-      if (taking && k > 0) return;
-      const path = taking ? [kicks ? spot : shift(m.path[0], 0.5), ...m.path.slice(1)] : m.path.map((p) => shift(p, 0.5));
-      board.updateMove(st.moves.indexOf(m), { path });
-    });
+    for (const who of [d.actor, ...d.mates.map(actorOf)]) {
+      const own = typeof who === "number";
+      const base = own ? st.slots[who] : (st.opponents ?? [])[oppIndex(who)];
+      if (!base) continue;
+      // 蹴る人は、見えていた所（ボールの後ろ）が盤面の位置とは違うので、放した所をそのまま盤面の位置にする
+      const spot = shift(kicks ? from : base, 1);
+      if (own) board.moveSlot(who, spot.x, spot.y, st.slots[who].role);
+      else board.moveOpponent(oppIndex(who), spot.x, spot.y);
+      // 走る線も一緒に動かす（蹴る人・投げる人は、走り出す所だけ）
+      const mine = st.moves.filter((m) => m.actor === who).sort((a, b) => absStart(st.moves, a) - absStart(st.moves, b));
+      mine.forEach((m, k) => {
+        if (taking && k > 0) return;
+        const path = taking ? [kicks ? spot : shift(m.path[0], 0.5), ...m.path.slice(1)] : m.path.map((p) => shift(p, 0.5));
+        board.updateMove(st.moves.indexOf(m), { path });
+      });
+    }
   };
 
   const actorOf = (id: string): Actor => (id.startsWith("opp") ? (id as Actor) : Number(id));
@@ -1562,9 +1615,9 @@ export default function SetPiece3D({
           {/* カメラを直す物を先に置く（空や選手は、直したあとの位置を読む） */}
           <StadiumGuard controlsRef={controlsRef} />
           <SkyFollow />
-          <MatchScene dims={dims} quality={quality} env={env} stadium={stadium} onReady={onSceneReady} />
+          <MatchScene dims={dims} quality={quality} env={env} stadium={stadium} plan={plan} getTime={getTime} onReady={onSceneReady} />
           <ShapesFloor dims={dims} />
-          <MovesFloor dims={dims} plan={plan} step={kick.step} />
+          <MovesFloor dims={dims} plan={plan} step={kick.step} stale={kick.tuning} />
           {playerAsset.data && motions && (
             <PlayerCrowd
               assets={playerAsset.data}
@@ -1577,8 +1630,10 @@ export default function SetPiece3D({
               onFocus={onPlayerFocus}
               dragId={dragging === null || dragging === "ball" ? null : String(dragging)}
               getDragPosition={getDragPosition}
+              getDragShift={getDragShift}
               reducedMotion={reducedMotion}
               ballHandRef={handRef}
+              readyRef={posedRef}
             />
           )}
           {playerAsset.failed && (
@@ -1609,7 +1664,7 @@ export default function SetPiece3D({
             onPlace={placeActor}
           />
           {kickEdit && ballMove && <KickTargetMarker path={ballMove.path} dims={dims} />}
-          <FollowBallController on={follow} controlsRef={controlsRef} ballRef={ballRef} />
+          <FollowBallController on={follow} preset={preset} controlsRef={controlsRef} ballRef={ballRef} />
           <ThreeBridge invalidateRef={invalidateRef} />
           {/* drei CameraControls（camera-controlsパッケージ）。OrbitControlsから全面置換
               （二重制御系にしない＝OrbitControlsは未importに戻した）。

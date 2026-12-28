@@ -30,15 +30,21 @@ export interface Kick {
   able: boolean;
   curve: number;
   height: BallTrajectory;
-  /** 直す。show なら、直した後に見せる（つまみを動かしている間は false） */
-  aim: (step: number, change: KickChange, show?: boolean) => void;
+  /** 直す。shown なら、直した後に見せる */
+  aim: (step: number, change: KickChange, shown?: boolean) => void;
+  /** つまみで直している間か。その間は線だけを変えて、選手の動きは、離すか、手が止まってから作り直す */
+  tuning: boolean;
+  /** つまみで直す・直した後に見せる */
+  tune: (change: KickChange) => void;
+  replay: () => void;
   /** 直している場面だけを見せる・止める */
   toggle: () => void;
-  replay: () => void;
 }
 
 /** 蹴り終わった形を見せてから、もとの瞬間に戻るまで（ms） */
 const HOLD_MS = 650;
+/** つまみを持ったまま手が止まったら、離さなくても作り直す（ms） */
+const REST_MS = 900;
 
 export function useKick(): Kick {
   const board = useBoard();
@@ -49,56 +55,67 @@ export function useKick(): Kick {
   const move = here.find((m) => m.actor === "ball" && moveKind(m) !== "dribble") ?? null;
 
   const { isPlaying, playRange, stopPlay, setActiveStep } = board;
+  const [tuning, setTuning] = useState(false);
   const latest = useRef({ moves: st.moves, step });
   latest.current = { moves: st.moves, step };
   /** 1 つの場面だけを見せている間か */
   const showing = useRef(false);
   const back = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const settle = useCallback(() => {
+  const stopShowing = useCallback(() => {
     showing.current = false;
     if (back.current) clearTimeout(back.current);
   }, []);
-  const replay = useCallback(() => {
+  const show = useCallback(() => {
     const { moves, step: k } = latest.current;
     const from = stepStartTime(moves, k);
     const dur = stepDur(moves, k);
-    settle();
+    stopShowing();
     if (dur <= 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     showing.current = true;
     playRange(from, from + dur);
-  }, [playRange, settle]);
+  }, [playRange, stopShowing]);
   useEffect(() => {
     if (isPlaying || !showing.current) return;
     showing.current = false;
     back.current = setTimeout(() => setActiveStep(latest.current.step), HOLD_MS);
   }, [isPlaying, setActiveStep]);
-  useEffect(() => settle, [settle]);
+  useEffect(() => stopShowing, [stopShowing]);
   // 直した盤面が出来てから見せる（直す前の秒で再生しないように）
   const [asked, ask] = useState(0);
-  const replayRef = useRef(replay);
-  replayRef.current = replay;
+  const showRef = useRef(show);
+  showRef.current = show;
   useEffect(() => {
-    if (asked) replayRef.current();
+    if (asked) showRef.current();
   }, [asked]);
+  const replay = useCallback(() => {
+    setTuning(false);
+    ask((v) => v + 1);
+  }, []);
 
-  const aim = (k: number, change: KickChange, show = false) => {
+  const aim = (k: number, change: KickChange, shown = false) => {
     const done = aimBall(board.stateRef.current, k, change);
     if (!done) return;
-    if (show) setActiveStep(k);
+    if (shown) setActiveStep(k);
     board.editSetPiece(done.patch);
     if (done.dropped) board.toast(`後ろの${done.dropped}つのプレーを消しました`);
-    if (show) ask((v) => v + 1);
+    if (shown) replay();
   };
+  useEffect(() => {
+    if (!tuning) return;
+    const rest = setTimeout(() => setTuning(false), REST_MS);
+    return () => clearTimeout(rest);
+  }, [tuning, st.moves]);
   return {
     on,
     open: () => {
-      settle();
+      stopShowing();
       stopPlay();
       setActiveStep(step);
       setOn(true);
     },
     close: () => {
-      settle();
+      stopShowing();
+      setTuning(false);
       setOn(false);
     },
     step,
@@ -107,11 +124,21 @@ export function useKick(): Kick {
     curve: move ? bendOf(move.path, dimsOf(st)) : 0,
     height: move ? moveTrajectory(move) : "ground",
     aim,
-    toggle: () => {
-      if (!isPlaying) return replay();
-      settle();
-      stopPlay();
+    tuning: on && tuning,
+    tune: (change) => {
+      if (isPlaying) {
+        stopShowing();
+        stopPlay();
+        setActiveStep(step);
+      }
+      setTuning(true);
+      aim(step, change);
     },
     replay,
+    toggle: () => {
+      if (!isPlaying) return replay();
+      stopShowing();
+      stopPlay();
+    },
   };
 }
