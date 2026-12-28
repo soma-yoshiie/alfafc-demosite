@@ -1090,15 +1090,6 @@ export const SETPIECE_PRESETS: SetPiecePreset[] = [
 /** 新規作成時の既定プリセット */
 export const DEFAULT_SETPIECE_PRESET_ID = "ck-near-attack";
 
-/**
- * プリセットIDから、同一定石の別format版（8⇔11人制）のIDを返す（"-11"サフィックス規約）。
- * 実在確認はしない（呼び出し側が getSetPiecePreset で存在チェックする）。SetPieceBar の
- * フォーマット切替（相方プリセットを探す）にのみ使用する。
- */
-export function pairPresetId(id: string): string {
-  return id.endsWith("-11") ? id.slice(0, -3) : `${id}-11`;
-}
-
 export function getSetPiecePreset(id: string): SetPiecePreset | undefined {
   return SETPIECE_PRESETS.find((p) => p.id === id);
 }

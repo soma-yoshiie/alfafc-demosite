@@ -262,7 +262,8 @@ export default function ShapesBar({ onClose }: { onClose?: () => void }) {
       )}
 
       <div className="pengroup">
-        {GUIDE_ITEMS.map(({ key, label }) => (
+        {/* 凡例は、戦術ボードの線の約束（セットプレーでは「動き」の欄に見本がある） */}
+        {GUIDE_ITEMS.filter(({ key }) => key !== "legend" || !board.state.setPiece).map(({ key, label }) => (
           <button
             key={key}
             className={`penscope${guides[key] ? " on" : ""}`}

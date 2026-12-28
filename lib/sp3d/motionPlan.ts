@@ -166,6 +166,8 @@ export interface PlanAction {
   seen: number;
   /** 盤面が「この人へ」と決めた受け手（遠くても、ボールの所まで行く） */
   sure: boolean;
+  /** 走ってきて、そのまま前か横へ蹴る（ボールは止めずに、少し前へ転がして追いつく） */
+  onRun: boolean;
 }
 
 const GAITS = ["walk", "jog", "run", "sprint", "backpedal", "shuffle_l", "shuffle_r"] as const;
@@ -175,7 +177,7 @@ const GAIT_CYCLE_FALLBACK = [1.5, 2.3, 3.7, 4.9, 1.5, 1.3, 1.3];
 
 const FPS = 60;
 const DT = 1 / FPS;
-const MAX_LEAD_IN_S = 1.4;
+const MAX_LEAD_IN_S = 1.6;
 /** 置き直したキッカーが、遠くから走ってくるときの上限 */
 const MAX_RUN_UP_S = 3.2;
 const MAX_OFFSET_M = 3.5;
@@ -195,6 +197,18 @@ const NEAR_M = 0.8;
 /** 走ってきて間に合わせるとき、遅くとも触れる何秒前に動作へ入るか */
 const JOIN_S: Record<string, number> = { header: 0.42, jump: 0.42, gk_catch: 0.5, gk_scoop: 0.35 };
 const JOIN_DEFAULT_S = 0.3;
+/** 蹴る動きは、最後の 1 歩（踏み込み）の前から見せたい。間に合わないときだけ、これより遅く入る */
+const JOIN_KICK_S = 0.5;
+/**
+ * 蹴る足が、触れる前の最後に地面へ着く時刻（触れる何秒前か）。走ってきた足の運びを、この 1 歩に合わせる
+ * （移動の動きは、どれも 0 秒 = 左足が着く瞬間、半周 = 右足が着く瞬間）
+ */
+const LAST_STEP_S: Record<string, number> = { shot: 0.46, kick: 0.46, cross: 0.46, pass: 0.56 };
+/** 走る向きとボールの出る向きが、これだけ離れていたら、走りながらのクロスの蹴り方にする */
+const CROSS_MIN = 58;
+const CROSS_MAX = 132;
+/** 走りながら蹴るとき、蹴る所へボールを押し出してから追いつくまで（秒） */
+const PUSH_S = 1.05;
 /** 壁を越すボールの、壁の上での高さ（跳んだ頭の上。m） */
 const OVER_WALL_M = 2.6;
 /** 盤面の上でこれだけ動いたら、その人は次の動きに入ったとみなす（m） */
@@ -375,6 +389,8 @@ function rootAt(clip: PlanClip, u: number, out: number[]): void {
 }
 
 const FALLBACK: Record<string, string[]> = {
+  cross_r: ["kick_r", "shot_r", "pass_r"],
+  cross_l: ["kick_l", "shot_l", "cross_r"],
   kick_r: ["shot_r", "pass_r"],
   kick_l: ["shot_l", "kick_r", "pass_l"],
   shot_r: ["kick_r", "pass_r"],
@@ -535,6 +551,7 @@ export function planMotion(input: PlanInput): MotionPlan {
       taker: false,
       seen: opt.seen ?? -Infinity,
       sure: !!opt.sure,
+      onRun: false,
     };
     actions.push(a);
     return a;
@@ -570,17 +587,46 @@ export function planMotion(input: PlanInput): MotionPlan {
   /** 盤面が「この人へ」と決めて、いまボールを持っている人 */
   let owner: string | null = input.holder && actorById.has(input.holder) ? input.holder : null;
 
+  /**
+   * 蹴るのを wait 秒待つ人が、そこまで走ってきていたら、着いてから立ち止まらずに、そのぶんゆっくり走ってきて、
+   * 走りの続きで蹴る。got = その前のボールを受けた時刻（それより前は変えない）。out = 蹴る向き
+   */
+  const slowInto = (id: string, at: number, wait: number, got: number, out: number) => {
+    // 走ってきた向きと逆へ蹴るときは、早く着いて、回り込んでから蹴る
+    if (Math.abs(wrap(out - headingAt(id, at, out))) > CROSS_MAX * DEG) return;
+    const p = where(id, at);
+    const near = where(id, at - 0.4);
+    if (len(p.x - near.x, p.z - near.z) < 0.15) return;
+    let go = at - 0.4;
+    for (; go > 0; go -= 2 * DT) {
+      const q = where(id, go);
+      const o = where(id, go - 0.1);
+      if (len(q.x - o.x, q.z - o.z) < 0.004) break;
+    }
+    const from = Math.max(0, go, got);
+    // 走る時間が短すぎると、のろのろ歩くことになる。そのときは、着いてから待つ
+    if (wait > (at - from) * 1.5) return;
+    const base = posOf.get(id)!;
+    const k = (at - from) / (at + wait - from);
+    posOf.set(id, (t, out) => base(t <= from || t >= at + wait ? t : from + (t - from) * k, out));
+  };
+
   /* 走る人が着くのに合わせて、蹴るのを待つ（蹴る人がすぐ走り出すときは、その前に蹴る） */
   let kicks = owner;
+  let got = 0;
   for (const b of balls) {
     const from = kicks ?? nearest(b.from, b.start);
     const spare = b.flight ? b.dur - b.flight : 0;
     if (spare > 0.05 && b.flight) {
-      const wait = Math.min(spare, from ? Math.max(0, leaveAt(from, b.start) - 0.3 - b.start) : spare);
+      // 受けてそのまま打つシュートは、ほかの人が着くのを待たない（待つと、止めた直後に慌てて打つことになる）
+      const direct = b.kind === "shot" && got > 0 && b.start - got < 0.06;
+      const wait = direct ? 0 : Math.min(spare, from ? Math.max(0, leaveAt(from, b.start) - 0.3 - b.start) : spare);
+      if (from && wait > 0.05) slowInto(from, b.start, wait, got, yawTo(b.from.x, b.from.z, b.to.x, b.to.z));
       b.start += wait;
       b.dur = Math.min(b.dur - wait, b.flight * 1.3);
     }
     kicks = b.toId && actorById.has(b.toId) ? b.toId : null;
+    got = b.start + b.dur;
   }
 
   const first: Vec2 = input.ballRest ?? (balls.length ? balls[0].from : { x: 0, z: 0 });
@@ -658,15 +704,30 @@ export function planMotion(input: PlanInput): MotionPlan {
       } else {
         const fast = dist / b.dur > 16;
         const base = b.kind === "shot" ? "shot" : b.trajectory === "lofted" || fast || dist >= 18 ? "kick" : "pass";
-        // 右足が基本。ボールが体の真左にあるときだけ左足
         const p = where(kicker, b.start - 0.05);
-        const dx = from.x - p.x;
-        const dz = from.z - p.z;
-        const lx = Math.cos(outYaw) * dx - Math.sin(outYaw) * dz;
-        const lz = Math.sin(outYaw) * dx + Math.cos(outYaw) * dz;
-        const foot = lx > 0.6 && lx > Math.abs(lz) * 1.5 ? "l" : "r";
-        const a = add(kicker, `${base}_${foot}`, b.start, from, outYaw, 4, { seen: known, sure: kicker === owner });
-        if (a) a.taker = taker;
+        const back = where(kicker, b.start - 0.85);
+        let name = base;
+        let foot = "r";
+        let onRun = false;
+        if (len(p.x - back.x, p.z - back.z) > 0.8) {
+          // 走ってきた：走る向きの左へ出すなら右足、右へ出すなら左足（まっすぐなら右足）。横へ大きく変えるときは、走りながらのクロス
+          const turn = wrap(outYaw - headingAt(kicker, b.start - 0.05, outYaw)) / DEG;
+          onRun = Math.abs(turn) < CROSS_MAX;
+          if (turn < -12 && onRun) foot = "l";
+          if (onRun && base !== "pass" && Math.abs(turn) > CROSS_MIN) name = "cross";
+        } else {
+          // 止まっている：右足が基本。ボールが体の真左にあるときだけ左足
+          const dx = from.x - p.x;
+          const dz = from.z - p.z;
+          const lx = Math.cos(outYaw) * dx - Math.sin(outYaw) * dz;
+          const lz = Math.sin(outYaw) * dx + Math.cos(outYaw) * dz;
+          if (lx > 0.6 && lx > Math.abs(lz) * 1.5) foot = "l";
+        }
+        const a = add(kicker, `${name}_${foot}`, b.start, from, outYaw, 4, { seen: known, sure: kicker === owner });
+        if (a) {
+          a.taker = taker;
+          a.onRun = onRun;
+        }
       }
       // いちばん狙っている受け手は、蹴る前に手を上げて呼ぶ
       if (i === 0 && sit.kind !== "open") {
@@ -1051,6 +1112,7 @@ export function planMotion(input: PlanInput): MotionPlan {
       // 動きの立ち位置に寄り切る時刻。動きの始まりまでに寄れない（まだ走り込んでいる・受けた直後など）ときは、
       // 触れる直前まで遅らせて、助走の後ろの方から入る
       const open = Math.max(-leadIn, prevContact, a.seen);
+      const kicking = a.clip.slice(0, -2) in LAST_STEP_S;
       const target = (t: number): [number, number] => {
         rootAt(c, t - a.zero, root);
         return [ax + cs * root[0] + sn * root[1], az - sn * root[0] + cs * root[1]];
@@ -1082,40 +1144,51 @@ export function planMotion(input: PlanInput): MotionPlan {
           : [x[i] + hermite(u, inS, 0, 0, o[0], o[2]), z[i] + hermite(u, inS, 0, 0, o[1], o[3])];
       /** 動作へ入る所：盤面からのずれとその速さ、続けて、場所そのものとその速さ */
       const entry = (t: number): number[] => {
-        const o = offsetAt(t, -1);
+        // 蹴る動きの始まりから入るときは、先の方で速さを測る（走りながら始まる）
+        const side = kicking && t - 3 * DT < a.zero ? 1 : -1;
+        const o = offsetAt(t, side);
         const i = frameOf(t);
-        const j = Math.max(0, i - 3);
+        const j = clamp(i + side * 3, 0, frames - 1);
         const [px, pz] = target(timeOf(i));
         const [qx, qz] = target(timeOf(j));
         const dt = (i - j) * DT || 1;
         return [...o, px, pz, (px - qx) / dt, (pz - qz) / dt];
       };
       if (!settled) {
-        /** いちばん速いところ */
-        const peak = (at: number, o: number[], p: number[] | null): number => {
+        /** 寄る間の、いちばん速いところ。走ってきてそのまま蹴る人が、途中で遅くなる・戻るなら、そのぶんを足す */
+        const effort = (at: number, o: number[], p: number[] | null): number => {
           const n = 12;
+          const i0 = frameOf(at - inS);
+          const v0 = placeAt(at - inS);
+          const into = len(o[6], o[7]);
+          const least = a.onRun ? Math.min(len(v0[2], v0[3]), into) * 0.8 : 0;
           let top = 0;
-          let lx = 0;
-          let lz = 0;
+          let low = Infinity;
+          let lx = x[i0];
+          let lz = z[i0];
           for (let k = 0; k <= n; k++) {
             const [px, pz] = comeIn(k / n, frameOf(at - inS + (inS * k) / n), o, p);
-            if (k) top = Math.max(top, (len(px - lx, pz - lz) * n) / inS);
+            if (k) {
+              top = Math.max(top, (len(px - lx, pz - lz) * n) / inS);
+              if (into > 0.5) low = Math.min(low, ((((px - lx) * o[6] + (pz - lz) * o[7]) / into) * n) / inS);
+            }
             lx = px;
             lz = pz;
           }
-          return top;
+          return top + Math.max(0, top - 6) * 2 + (least > 1 ? Math.max(0, least - low) * 3 : 0);
         };
-        // 早く入るほど助走が見える。無理な速さになるなら遅く入る
+        // 早く入るほど助走が見える。無理な速さになる・蹴る人が助走のために遠回りするなら、遅く入る
         let best = Infinity;
         let pick = { full, inS, direct };
         const last = Math.max(startT, a.contact - (JOIN_S[a.clip] ?? JOIN_DEFAULT_S));
+        const step = kicking ? a.contact - JOIN_KICK_S : Infinity;
         for (let at = startT; ; at = Math.min(last, at + 0.06)) {
           const o = entry(at);
+          const early = (at - startT) * 2.5 + (kicking ? Math.max(0, at - step) * 8 + Math.max(0, len(o[0], o[1]) - 1.5) * 1.5 : 0);
           for (const want of [0.5, 0.8, 1.2, 1.7, 2.4, 3]) {
             inS = Math.max(0.1, Math.min(want, at - open));
             for (const p of [null, placeAt(at - inS)]) {
-              const v = peak(at, o, p);
-              const score = v + Math.max(0, v - 6) * 2 + (at - startT) * 2.5 + inS * 0.4 + (p ? 0.8 : 0);
+              const score = effort(at, o, p) + early + inS * 0.4 + (p ? 0.8 : 0);
               if (score < best - 1e-6) {
                 best = score;
                 pick = { full: at, inS, direct: !!p };
@@ -1201,11 +1274,12 @@ export function planMotion(input: PlanInput): MotionPlan {
       }
     }
     if (r.to) {
-      // 次に蹴る所へ先に出して、置いておく（蹴る人は回り込む）
+      // 次に蹴る所へ先に出して、置いておく（蹴る人は回り込む）。走ってきてそのまま蹴るときは、止めずに前へ転がして追いつく
       const kick = actions.find((a) => a.actorId === r.id && a.contact === r.end);
-      const by = Math.min(r.end - 0.3, (kick?.inStart ?? Infinity) + 0.1);
+      const by = kick?.onRun ? r.end - 0.05 : Math.min(r.end - 0.3, (kick?.inStart ?? Infinity) + 0.1);
+      const push = kick?.onRun ? PUSH_S : 0.7;
       for (let k = 0; k <= last; k++) {
-        const w = smooth((start + k * DT - by + 0.7) / 0.7);
+        const w = smooth((start + k * DT - by + push) / push);
         cx[k] += (r.to.x - cx[k]) * w;
         cz[k] += (r.to.z - cz[k]) * w;
       }
@@ -1400,6 +1474,17 @@ export function planMotion(input: PlanInput): MotionPlan {
       lp = i ? lp + clamp(wantP - lp, -120 * DEG * DT, 120 * DEG * DT) : wantP;
       lookYaw[i] = ly;
       lookPitch[i] = lp;
+    }
+
+    /* 走ってきて蹴るときは、最後の 1 歩の足がそろうように、走り出しの足を選び直す（途中では変えないので、足は滑らない） */
+    for (const a of mine) {
+      const step = a.priority === 4 ? LAST_STEP_S[a.clip.slice(0, -2)] : undefined;
+      if (step === undefined || a.upper) continue;
+      let j = frameOf(a.inStart);
+      if (moveW[j] < 0.3) continue;
+      while (j > 0 && moveW[j] > 0.02 && act[j] < 0.98) j--;
+      const shift = wrap(((a.clip.endsWith("_r") ? 0.5 : 0) - phase[frameOf(a.contact - step)]) * Math.PI * 2) / (Math.PI * 2);
+      for (let k = j; k < frames; k++) phase[k] += shift;
     }
 
     /* 立っているときの構え */

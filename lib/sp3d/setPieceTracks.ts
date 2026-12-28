@@ -9,7 +9,7 @@ import { boardToWorld, findOppKeeper, trajectoryHeightM, worldPathLengthM, type 
 import { buildSetPieceLayout, toLayoutKind } from "../setPieceLayouts";
 import { moveKind, moveTrajectory, type Actor, type BoardState, type Move, type Point } from "../types";
 import type { PlanActor, PlanBall, PlanClip, PlanInput, Vec2, Vec3 } from "./motionPlan";
-import { buildTimeline, naturalSeconds, type ViewTimeline } from "./timeline";
+import { buildTimeline, headsAfter, kickAfter, naturalSeconds, turnBackSeconds, type ViewTimeline } from "./timeline";
 
 /** 既定の配置は壁を 2.5〜3.5m 離して置く（見やすさのため。setPieceLayouts.ts）。それも壁とみなす */
 const BOARD_WALL_GAP_M = 3.6;
@@ -24,26 +24,38 @@ function span(moves: Move[], m: Move, time: ViewTimeline): { start: number; dur:
 
 /**
  * 走る進み方（時間の割合 → 道のりの割合）。両端で加速・減速し、長い距離では途中が一定の速さになる。
- * dash（タメてから一気に）は終わりの近くまで加速し続ける。
+ * dash（タメてから一気に）は終わりの近くまで加速し続ける。keep は、終わりに残す速さの割合。
  */
-function runPace(ease: Move["ease"], dur: number): (u: number) => number {
+function runPace(ease: Move["ease"], dur: number, keep = 0): (u: number) => number {
   const up = ease === "dash" ? 0.75 : Math.max(0.12, Math.min(0.5, (ease === "linear" ? 0.5 : 1.3) / dur));
   const down = ease === "dash" ? 0.25 : up;
-  const top = 1 / (1 - (up + down) / 2);
+  const top = 1 / (1 - (up + down * (1 - keep)) / 2);
   return (v) => {
     const u = v < 0 ? 0 : v > 1 ? 1 : v;
     if (u < up) return (top * u * u) / (2 * up);
-    if (u > 1 - down) return 1 - (top * (1 - u) * (1 - u)) / (2 * down);
+    if (u > 1 - down) return 1 - top * (1 - u) * (keep + ((1 - keep) * (1 - u)) / (2 * down));
     return top * (u - up / 2);
   };
+}
+
+/**
+ * 走ってきて、止まらずにそのまま蹴る人（着いた所・着いた時刻から、次のボールが出る）が、終わりに残す速さの割合。
+ * 走りながら横へ上げるクロスは、ほとんど速さを落とさない。蹴らない人は 0
+ */
+function runsOn(moves: Move[], m: Move, dims: PitchDims): number {
+  const next = kickAfter(m, moves, dims);
+  return !next || headsAfter(m, moves) ? 0 : next.turn > 60 ? 0.9 : 0.55;
 }
 
 function track(moves: Move[], actor: Actor, base: Point, dims: PitchDims, time: ViewTimeline): (t: number, out: Vec2) => void {
   const segs = moves
     .filter((m) => m.actor === actor && m.path.length >= 1)
     .map((m) => {
-      const { start, dur } = span(moves, m, time);
-      return { m, start, dur, pace: runPace(m.ease, dur) };
+      const { start, dur: all } = span(moves, m, time);
+      // 折り返して蹴る人は、早めに着いて、回り込んでから蹴る
+      const back = turnBackSeconds(m, moves, dims);
+      const dur = back ? Math.max(all * 0.5, all - back) : all;
+      return { m, start, dur, pace: runPace(m.ease, dur, back ? 0 : runsOn(moves, m, dims)) };
     })
     .sort((a, b) => a.start - b.start);
   return (t, out) => {

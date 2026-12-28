@@ -144,6 +144,11 @@ export interface Move {
   to?: Actor | "goal";
   /** ボールの弾道（3Dセットプレー再生専用）。未定義＝ground。パス/シュート以外では無視される */
   trajectory?: BallTrajectory;
+  /**
+   * 走りの出だし（setpiece-touch §5-3）。go＝ボールが出る時に出る／meet＝ボールが着く時に着く。
+   * 時刻は start・dur に書いてあるので、再生には使わない。セットプレーの画面が、直す時に読む
+   */
+  sync?: "go" | "meet";
 }
 
 /** move の線種（未定義時のデフォルト補完） */
@@ -263,12 +268,9 @@ export type ShapePatch = Partial<
 
 /**
  * ピッチの表示モード（データ座標は変えず表示だけ変換）。
- * full=通常表示 / half=敵陣ハーフの拡大表示 /
- * boxatk=敵陣ボックス周辺(y58-100)の横長クロップ表示 / boxdef=自陣ボックス周辺(y0-42)の横長クロップ表示 /
- * paatk/padef=PA拡大（setpiece-redesign §6）。yの変換はboxatk/boxdefと完全に同じ式を使い、
- * 横方向の切り出し（x14-86を画面いっぱいに）はCSS側のscaleで行う（Pitch.tsx参照）。
- * 書き出し（lib/renderFrame.ts・lib/exportImage.ts）と3D（lib/setPiece3d.ts）は
- * paatk→boxatk・padef→boxdefとして扱う（横の切り出しはしない）
+ * full=通常表示 / half=敵陣ハーフの拡大表示。
+ * boxatk・boxdef=敵陣・自陣のゴール前 / paatk・padef=ペナルティエリアだけ：セットプレーデザインだけが使い、
+ * 切り出し方は lib/sp2d/camera.ts が実寸で決める
  */
 export type PitchViewMode = "full" | "half" | "boxatk" | "boxdef" | "paatk" | "padef";
 

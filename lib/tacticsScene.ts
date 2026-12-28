@@ -12,10 +12,25 @@ export interface SceneContext {
   slots: Slot[];
   players: Player[];
   ball: Point;
+  /** セットプレーの文（setpiece-touch §3-6）。「、」でも節を分け、ニア・ファーなどの場所を読む。値は攻めるゴールの y */
+  goal?: 0 | 100;
+}
+
+/** 読み取った動きを 1 つずつ。セットプレーは、これを流れ（lib/spFlow.ts）に足していく */
+export interface SceneAct {
+  verb: "pass" | "shoot" | "cross" | "dribble" | "run";
+  /** 動く人・蹴る人（書いていなければ null） */
+  who: number | null;
+  /** パスを受ける人 */
+  to: number | null;
+  path: Point[];
+  /** 直前の動きと同時か、終わってからか */
+  rel: "seq" | "par";
 }
 
 export interface SceneResult {
   moves: Move[];
+  acts: SceneAct[];
   /** 読み取った手順の説明（確認表示用） */
   steps: string[];
   warnings: string[];
@@ -146,6 +161,7 @@ export function buildSceneFromText(text: string, ctx: SceneContext): SceneResult
   const warnings: string[] = [];
   const steps: string[] = [];
   const sceneMoves: Move[] = [];
+  const acts: SceneAct[] = [];
 
   // シーン内での現在位置・使用済みスロットの追跡
   const posNow = new Map<number, Point>();
@@ -293,8 +309,28 @@ export function buildSceneFromText(text: string, ctx: SceneContext): SceneResult
     return [from, mid, to];
   };
 
+  /** セットプレーの文に出てくる場所。ニア・ファーは、ボールのある側から見て */
+  const spotIn = (c: string): Point | null => {
+    if (ctx.goal == null) return null;
+    const near = ball.x >= 50 ? 1 : -1;
+    const p = /ニア/.test(c)
+      ? { x: 50 + near * 6, y: 94 }
+      : /ファー/.test(c)
+        ? { x: 50 - near * 9, y: 93 }
+        : /こぼれ|セカンド|ペナルティアーク|手前/.test(c)
+          ? { x: 50, y: 80 }
+          : /ゴール前|中央|真ん中|スポット/.test(c)
+            ? { x: 50, y: 89 }
+            : null;
+    return p && (ctx.goal === 100 ? p : { x: p.x, y: 100 - p.y });
+  };
+
   /* ---- 節ごとの解釈 ---- */
-  const clauses = splitClauses(normalize(text));
+  const said = normalize(text);
+  // セットプレーでは「、」の前に動きの言葉があれば、そこで分ける（「9番、10番が走る」は分けない）
+  const clauses = splitClauses(
+    ctx.goal == null ? said : said.split(/[、,]/).reduce((a, b) => a + (VERBS.some(([re]) => re.test(a.slice(a.lastIndexOf("。") + 1))) ? "。" : "、") + b)
+  );
   for (const cl of clauses) {
     const c = cl.text;
     const verb = VERBS.find(([re]) => re.test(c))?.[1] ?? null;
@@ -318,6 +354,7 @@ export function buildSceneFromText(text: string, ctx: SceneContext): SceneResult
         continue;
       }
       const from = actorHit ? posOf(actorHit.slot) : ballNow;
+      acts.push({ verb: "pass", who: actorHit?.slot ?? null, to: receiverHit.slot, path: [from, posOf(receiverHit.slot)], rel: cl.rel });
       pushMove("ball", [from, posOf(receiverHit.slot)], cl.rel, true);
       steps.push(
         `ボール：${actorHit ? nameOf(actorHit.slot) : "現在地"} → ${nameOf(receiverHit.slot)} へパス`
@@ -326,12 +363,14 @@ export function buildSceneFromText(text: string, ctx: SceneContext): SceneResult
     }
     if (v === "shoot") {
       const from = actorHit ? posOf(actorHit.slot) : ballNow;
+      acts.push({ verb: "shoot", who: actorHit?.slot ?? null, to: null, path: [from, { x: 50, y: ctx.goal ?? 100 }], rel: cl.rel });
       pushMove("ball", [from, { x: 50, y: 96 }], cl.rel, true);
       steps.push(`ボール：${actorHit ? nameOf(actorHit.slot) : "現在地"} からシュート`);
       continue;
     }
     if (v === "cross") {
       const from = actorHit ? posOf(actorHit.slot) : ballNow;
+      acts.push({ verb: "cross", who: actorHit?.slot ?? null, to: receiverHit?.slot ?? null, path: [from, receiverHit ? posOf(receiverHit.slot) : spotIn(c) ?? { x: 47, y: ctx.goal === 0 ? 12 : 88 }], rel: cl.rel });
       pushMove("ball", curved(from, { x: 47, y: 88 }, 6), cl.rel, true);
       steps.push("ボール：クロスをゴール前へ");
       continue;
@@ -389,6 +428,10 @@ export function buildSceneFromText(text: string, ctx: SceneContext): SceneResult
         path = curved(from, { x: from.x, y: Math.min(88, from.y + 18) }, 3);
     }
 
+    const spot = v === "press" || v === "fill" ? null : spotIn(c);
+    if (spot) path = [from, spot];
+    acts.push({ verb: v === "dribble" ? "dribble" : "run", who: si, to: null, path, rel: cl.rel });
+
     const hadBallMove = !!ballMove;
     const mv = pushMove(si, path, cl.rel);
     if (v === "dribble" && !hadBallMove) {
@@ -406,7 +449,7 @@ export function buildSceneFromText(text: string, ctx: SceneContext): SceneResult
       "動きを読み取れませんでした。「LBがサイドを上がる」のようにポジションと動きを書いてください。"
     );
   }
-  return { moves: sceneMoves, steps, warnings };
+  return { moves: sceneMoves, acts, steps, warnings };
 }
 
 /** ローカル実装（API不要・即時） */

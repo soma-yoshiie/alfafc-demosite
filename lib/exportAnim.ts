@@ -1,9 +1,10 @@
 // Phase3 出力強化：アニメーションを GIF / WebM 動画として書き出す。
-// フレーム描画は lib/renderFrame.ts の renderFrame を共通利用する。
+// フレーム描画は lib/renderFrame.ts の renderFrame を共通利用する（セットプレーは、画面と同じ絵の lib/sp2d/picture.ts）。
 
 import { GIFEncoder, quantize, applyPalette } from "gifenc";
 import { animTotal } from "./animation";
 import { frameSize, renderFrame } from "./renderFrame";
+import { spMovie, type Movie } from "./sp2d/picture";
 import type { BoardState } from "./types";
 
 /** GIF出力のfps */
@@ -13,6 +14,13 @@ const GIF_HOLD = 0.6;
 /** WebM末尾のホールド秒数 */
 const WEBM_HOLD = 0.5;
 
+/** 1 コマずつ描く物。board・setPiece は、それぞれの横の px */
+function movieOf(state: BoardState, width: { board: number; setPiece: number }): Movie {
+  if (state.setPiece) return spMovie(state, width.setPiece);
+  const { w, h } = frameSize(state.pitchView, width.board);
+  return { w, h, total: animTotal(state.moves, state.stepCount), draw: (ctx, t) => renderFrame(ctx, state, t, { w, h, showPaths: true }) };
+}
+
 /**
  * アニメーションをGIFとして書き出す。
  * onProgress は 0〜1 で進捗を通知する。
@@ -21,13 +29,12 @@ export async function exportGif(
   state: BoardState,
   onProgress: (p: number) => void
 ): Promise<Blob> {
-  const { w, h } = frameSize(state.pitchView, 480);
+  const { w, h, total, draw } = movieOf(state, { board: 480, setPiece: 540 });
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
 
-  const total = animTotal(state.moves, state.stepCount);
   const totalWithHold = total + GIF_HOLD;
   const frameCount = Math.max(1, Math.round(totalWithHold * GIF_FPS));
   const delayMs = Math.round(1000 / GIF_FPS);
@@ -35,7 +42,7 @@ export async function exportGif(
   const gif = GIFEncoder();
   for (let i = 0; i < frameCount; i++) {
     const t = Math.min(total, i / GIF_FPS);
-    renderFrame(ctx, state, t, { w, h, showPaths: true });
+    draw(ctx, t);
     const { data } = ctx.getImageData(0, 0, w, h);
     const palette = quantize(data, 256);
     const index = applyPalette(data, palette);
@@ -71,13 +78,12 @@ export function exportWebm(
       return;
     }
 
-    const { w, h } = frameSize(state.pitchView, 640);
+    const { w, h, total, draw } = movieOf(state, { board: 640, setPiece: 720 });
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
 
-    const total = animTotal(state.moves, state.stepCount);
     const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
       ? "video/webm;codecs=vp9"
       : "video/webm";
@@ -107,7 +113,7 @@ export function exportWebm(
     const iv = setInterval(() => {
       if (stopped) return;
       const t = (performance.now() - start) / 1000;
-      renderFrame(ctx, state, Math.min(t, total), { w, h, showPaths: true });
+      draw(ctx, Math.min(t, total));
       onProgress(Math.min(1, t / total));
       if (t >= total + WEBM_HOLD) {
         stopped = true;

@@ -4,23 +4,22 @@
 // SetPieceBoard.tsx から next/dynamic({ssr:false}) 経由でのみ読み込む
 // （このファイルを他画面から静的importしないこと＝バンドル分離を保つ）。
 //
-// ここにあるのは Canvas・カメラ・操作・キック調整・再生バー・重ね表示だけ（正本は specs/sp3d-models.md）。
+// ここにあるのは Canvas・カメラ・操作・時刻のつまみ・重ね表示だけ（正本は specs/sp3d-models.md。
+// 再生・視点・速さ・キック調整のボタンは、画面の側（components/setpiece/）が置く＝specs/setpiece-touch.md §3-5）。
 //   選手 = components/sp3d/PlayerCrowd.tsx、ボール = BallView.tsx、光・スタジアム・ピッチ・ゴール・旗 = MatchScene.tsx
 //   盤面 → 動きの割り当ての入力 = lib/sp3d/setPieceTracks.ts（2D の再生と同じ位置の式を使う）
 // 再生の時計は BoardProvider の共有の物（board.getTime() ほか）。3D は見る時刻（助走と、終わりの続き）だけを
 // 自前で持つ（useViewClock）。frameloop="demand" のままで、静止中は描かない。
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { CameraControls, CameraControlsImpl, Html, Line } from "@react-three/drei";
 import { useBoard } from "./BoardProvider";
 import { actorColor } from "@/lib/colors";
-import { absStart, actorPos, simplify, stepAtTime, stepDur, stepStartTime, straightenIfLine } from "@/lib/animation";
-import { buildDeliveryMove } from "@/lib/setPieceDelivery";
-import type { Actor, BallTrajectory, Move, Point, Shape, TextShape } from "@/lib/types";
-import { moveKind, moveTrajectory, oppIndex } from "@/lib/types";
-import { IconPause, IconPlay } from "./icons";
+import { absStart, actorPos, stepAtTime, stepStartTime } from "@/lib/animation";
+import type { Actor, Move, Point, Shape, TextShape } from "@/lib/types";
+import { moveKind, oppIndex } from "@/lib/types";
 import {
   boardToWorld,
   boardXToWorldX,
@@ -48,7 +47,9 @@ import BallView from "./sp3d/BallView";
 import PlayerCrowd, { type BallHandPosition, type CrowdPlayer } from "./sp3d/PlayerCrowd";
 import { useEnvTextures, useMotions, usePlayerAssets, useStadiumAsset } from "./sp3d/assets";
 import RenderGate from "./sp3d/RenderGate";
-import { trajectoryLabels } from "./SetPieceBar";
+import { KickBar, KickBend } from "./setpiece/KickBar";
+import Sp3dHelp from "./setpiece/Sp3dHelp";
+import type { Kick } from "./setpiece/useKick";
 import { getNumberInk, type PlayerColors } from "./sp3d/playerModel";
 import { MATCH_LOOK, softShadowsWork } from "./sp3d/matchLight";
 import type { ClipData } from "@/lib/sp3d/pose";
@@ -87,25 +88,7 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-/** 再生バーが 1 段に収まらない幅（px）。これより狭いときは 2 段に組み替える */
-const COMPACT_WIDTH_PX = 620;
-
-/** 3D の表示の幅が狭いか。画面の幅ではなく、置かれた場所の幅で決める（どの画面に置いても使えるように） */
-function useCompact(ref: React.RefObject<HTMLDivElement | null>): boolean {
-  const [compact, setCompact] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => setCompact(el.clientWidth > 0 && el.clientWidth < COMPACT_WIDTH_PX);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
-  return compact;
-}
-
-/** 指で触る端末か（ボタンの大きさと、操作の案内を変える） */
+/** 指で触る端末か（押す所の大きさと、案内の言葉を変える） */
 function useTouchDevice(): boolean {
   const [touch] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches);
   return touch;
@@ -173,14 +156,10 @@ function QualityToggle({
   onChange: (q: Sp3dQuality) => void;
 }) {
   return (
-    <div className="sp3dquality" role="group" aria-label="3D表示品質">
+    <div className="sprange" role="group" aria-label="画質">
+      <span>画質</span>
       {(["high", "medium", "mobile"] as const).map((q) => (
-        <button
-          key={q}
-          type="button"
-          className={`sp3dqbtn${quality === q ? " on" : ""}`}
-          onClick={() => onChange(q)}
-        >
+        <button key={q} type="button" className={quality === q ? "on" : ""} aria-pressed={quality === q} onClick={() => onChange(q)}>
           {QUALITY_LABEL[q]}
         </button>
       ))}
@@ -189,13 +168,7 @@ function QualityToggle({
 }
 
 /* ============================================================
-   操作方法ヘルプUI（Camera UX Overhaul V3、10項）。開閉状態そのものはSetPieceBoard.tsx
-   （CameraBar末尾の「操作方法 ?」ボタン。このファイルからは編集できない親コンポーネント）が
-   sessionStorageと合わせて保持し、helpOpen/onCloseHelp propsとしてSetPiece3Dへ渡す
-   （＝完全な制御コンポーネント。ここではsessionStorageに触れない）。パネル自体はQualityToggle・
-   sp3dkickと同じ流儀で.sp3dpitch内のオーバーレイとして描画する（Canvas内の3Dシーンではなく
-   普通のDOM）。初回ヒント(useFirst3dHint)はこのパネルの開閉とは独立に、3Dを開いたセッション
-   初回だけ自動表示するトーストのための小さな状態で、SetPiece3D本体がローカルに持つ。
+   初めて 3D を開いた時の、短い案内（指で触る端末だけ。PC は、右の列に見方をいつも出している）
    ============================================================ */
 
 const SP3D_HINT_KEY = "alfa_sp3d_hint_shown";
@@ -233,71 +206,6 @@ function useFirst3dHint(): boolean {
     return () => window.clearTimeout(timer);
   }, []);
   return show;
-}
-
-/** 操作方法ヘルプパネル本体。仕様10章どおり「マウス/トラックパッド/キーボード」の3見出し
- * （指で触る端末では、指の操作だけを出す）。
- * キーボード行はキーキャップ風の.sp3dkbdスパンで表す。右上の×で閉じる（onClose、任意）。
- * open=falseのときは何も描画しない（親のhelpOpenで完全に制御される） */
-function HelpPanel({ open, touch, onClose }: { open: boolean; touch: boolean; onClose?: () => void }) {
-  if (!open) return null;
-  if (touch) {
-    return (
-      <div className="sp3dhelp" role="dialog" aria-label="操作方法">
-        <button type="button" className="sp3dhelp-close" onClick={onClose} aria-label="閉じる">
-          ×
-        </button>
-        <div className="sp3dhelp-h">指の操作</div>
-        <div className="sp3dhelp-row">1本指で動かす — 視点回転</div>
-        <div className="sp3dhelp-row">2本指で動かす — 平行移動</div>
-        <div className="sp3dhelp-row">2本指を広げる／縮める — ズーム</div>
-        <div className="sp3dhelp-row">選手・ボールを押したまま動かす — 位置を変える</div>
-      </div>
-    );
-  }
-  return (
-    <div className="sp3dhelp" role="dialog" aria-label="操作方法">
-      <button type="button" className="sp3dhelp-close" onClick={onClose} aria-label="閉じる">
-        ×
-      </button>
-      <div className="sp3dhelp-h">マウス</div>
-      <div className="sp3dhelp-row">左ドラッグ — 視点回転</div>
-      <div className="sp3dhelp-row">右ドラッグ — 平行移動</div>
-      <div className="sp3dhelp-row">ホイール／中ボタンドラッグ — ズーム</div>
-      <div className="sp3dhelp-row">ダブルクリック — 選手/ボールへフォーカス</div>
-      <div className="sp3dhelp-row">選手/ボールを左ドラッグ — 位置を変える</div>
-      <div className="sp3dhelp-h">トラックパッド</div>
-      <div className="sp3dhelp-row">クリック＋1本指ドラッグ — 視点回転</div>
-      <div className="sp3dhelp-row">2本指移動 — 平行移動</div>
-      <div className="sp3dhelp-row">ピンチ — ズーム</div>
-      <div className="sp3dhelp-note">MacBookトラックパッド／Windowsタッチパッド対応</div>
-      <div className="sp3dhelp-h">キーボード</div>
-      <div className="sp3dhelp-row">
-        <span className="sp3dkbd">W</span>
-        <span className="sp3dkbd">A</span>
-        <span className="sp3dkbd">S</span>
-        <span className="sp3dkbd">D</span>
-        <span>前後左右へ移動（↑↓←→でも可）</span>
-      </div>
-      <div className="sp3dhelp-row">
-        <span className="sp3dkbd">Q</span>
-        <span className="sp3dkbd">E</span>
-        <span>上下移動</span>
-      </div>
-      <div className="sp3dhelp-row">
-        <span className="sp3dkbd">Shift</span>
-        <span>高速移動</span>
-      </div>
-      <div className="sp3dhelp-row">
-        <span className="sp3dkbd">R</span>
-        <span>視点リセット</span>
-      </div>
-      <div className="sp3dhelp-row">
-        <span className="sp3dkbd">F</span>
-        <span>選択中の選手/ボールへフォーカス</span>
-      </div>
-    </div>
-  );
 }
 
 const TEXT_PX: Record<string, number> = { s: 11, m: 14, l: 18 };
@@ -385,11 +293,9 @@ function MoveLine3D({
   );
 }
 
-function MovesFloor({ dims, plan }: { dims: PitchDims; plan: MotionPlan }) {
+function MovesFloor({ dims, plan, step }: { dims: PitchDims; plan: MotionPlan; step: number }) {
   const board = useBoard();
-  const moves = board.state.moves.filter((m) => (m.step ?? 0) === board.viewStep);
-  // 3Dドラッグで描いている途中のルート（tempDraw）もライブで床に描く
-  const temp = board.tempDrawRef.current;
+  const moves = board.state.moves.filter((m) => (m.step ?? 0) === step);
   return (
     <group>
       {moves.map((m, i) => (
@@ -401,19 +307,6 @@ function MovesFloor({ dims, plan }: { dims: PitchDims; plan: MotionPlan }) {
           flight={flightOf(plan, ballMovesOf(board.state.moves).indexOf(m))}
         />
       ))}
-      {temp && temp.pts.length > 1 && (
-        <Line
-          points={temp.pts.map((pt) => {
-            const w = boardToWorld(pt, dims);
-            return [w.x, 0.018, w.z] as [number, number, number];
-          })}
-          color="#ffe27a"
-          lineWidth={0.06}
-          worldUnits
-          transparent
-          opacity={0.9}
-        />
-      )}
     </group>
   );
 }
@@ -619,7 +512,6 @@ const rayScratch = { caster: new THREE.Raycaster(), ndc: new THREE.Vector2() };
 /** 選手・ボールをつかんでいる間の状態。放すまで盤面は変えない（絵だけを指の下で動かす） */
 export interface Drag3DState {
   actor: Actor;
-  mode: "move" | "route";
   /** つかんだ指。ほかの指では動かない */
   pointerId: number;
   /** 押した所（画面の px）。slop より動いて初めて、つかんだとみなす */
@@ -627,8 +519,6 @@ export interface Drag3DState {
   /** 指のいまの所（画面の px） */
   now: { x: number; y: number };
   moved: boolean;
-  /** 描いている線（盤面の %） */
-  pts: Point[];
   /** つかんだ所の高さと、足元からの横のずれ（m）。動かしている間、つかんだ所を指の下に保つ */
   grab: Vec3;
   /** 始めに見えていた所と、いま指の下で見せている所（m） */
@@ -743,25 +633,16 @@ function InteractionPlane({
     if (!d.moved) {
       if (!far(e, d.down)) return;
       d.moved = true;
-      if (d.mode === "move") onDragging(d.actor);
+      onDragging(d.actor);
     }
     const rect = gl.domElement.getBoundingClientRect();
     rayScratch.ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
     rayScratch.caster.setFromCamera(rayScratch.ndc, camera);
     const at = grabbedPoint(rayScratch.caster.ray, d.grab);
     if (!at) return;
-    const bp = worldToBoardPct(at.x, at.z, dims);
-    if (d.mode === "route") {
-      const last = d.pts[d.pts.length - 1];
-      if (Math.hypot(bp.x - last.x, bp.y - last.y) > 2.2) {
-        d.pts.push(bp);
-        board.setTempDraw({ actor: d.actor, pts: d.pts.slice() });
-      }
-    } else {
-      const w = boardToWorld(bp, dims);
-      if (!d.alongLine) d.at.x = w.x;
-      d.at.z = w.z;
-    }
+    const w = boardToWorld(worldToBoardPct(at.x, at.z, dims), dims);
+    if (!d.alongLine) d.at.x = w.x;
+    d.at.z = w.z;
     invalidate();
   };
 
@@ -770,11 +651,7 @@ function InteractionPlane({
     const d = dragRef.current;
     if (!d) return;
     dragRef.current = null;
-    if (d.mode === "route") {
-      const path = straightenIfLine(simplify(d.pts));
-      if (commit && path.length >= 2) board.addMove(d.actor, path);
-      board.setTempDraw(null);
-    } else if (commit && d.moved) onPlace(d);
+    if (commit && d.moved) onPlace(d);
     onDragging(null);
     const controls = controlsRef.current;
     if (controls) controls.enabled = true;
@@ -1308,43 +1185,6 @@ function KeyboardFlyController({
 
   return null;
 }
-/** キック調整: 始点→終点を「巻き」量で曲げた2次ベジェのサンプル列(9点)にする。
- * bendは-60..60(%)で、経路長に比例した横オフセットに写す(正=進行方向右へ膨らむ) */
-function makeBentPath(start: Point, end: Point, bend: number): Point[] {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const off = (bend / 100) * len * 0.6;
-  const mx = (start.x + end.x) / 2 + nx * off;
-  const my = (start.y + end.y) / 2 + ny * off;
-  const pts: Point[] = [];
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    const a = (1 - t) * (1 - t);
-    const b = 2 * (1 - t) * t;
-    const c = t * t;
-    pts.push({ x: a * start.x + b * mx + c * end.x, y: a * start.y + b * my + c * end.y });
-  }
-  return pts;
-}
-
-/** 既存パスから「巻き」量を逆算する（makeBentPath の逆。中ほどの点の横のずれは、曲げた量の 2t(1−t) 倍） */
-function estimateBend(path: Point[]): number {
-  const n = path.length;
-  const i = Math.floor(n / 2);
-  if (n < 3 || i >= n - 1) return 0;
-  const s0 = path[0];
-  const e0 = path[n - 1];
-  const t = i / (n - 1);
-  const dx = e0.x - s0.x;
-  const dy = e0.y - s0.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const off = ((path[i].x - s0.x - dx * t) * -dy + (path[i].y - s0.y - dy * t) * dx) / len / (2 * t * (1 - t));
-  return Math.max(-60, Math.min(60, Math.round((off / (len * 0.6)) * 100)));
-}
-
 /** キック調整中の着地点マーカー(地面のリング) */
 function KickTargetMarker({ path, dims }: { path: Point[]; dims: PitchDims }) {
   const end = path[path.length - 1];
@@ -1369,185 +1209,52 @@ function ThreeBridge({ invalidateRef }: { invalidateRef: React.RefObject<(() => 
   return null;
 }
 
-/* ============================================================
-   3Dバーの再生コントロール（再生/停止・場面送り）。CameraBar(.sp3dbar)と同じく
-   components/SetPieceBoard.tsx（このタスクでは編集不可）が親を描画しているため直接は
-   差し込めず、QualityToggleと同じ「.sp3dpitch内に浮かせるオーバーレイ」として実装する。
-   board（screen==="setpiece"のときspStateを指す共有の盤面）のisPlaying/setActiveStep等を
-   そのまま使うため、2DのAnimationStudioと状態を共有する（どちらから操作しても両方の表示に
-   反映される）。場面の番号と‹ ›は、いま見えている場面（viewStep）で決める。編集する場面
-   （activeStep）は再生では進まないので、番号に使うと終わりまで見ても「場面1/3」のままになる。
-   reduced-motion時は「コマ送り」動作：連続再生の代わりに場面の最終状態へ即時ジャンプする
-   （2Dの再生ボタン自体はBoardProvider.tsx側の実装のため対象外。ここは自前の3Dローカル
-   ボタンにのみ適用する）。
-   ============================================================ */
-function PlaybackBar({
-  time,
-  reducedMotion,
-  follow,
-  onToggleFollow,
-  compact,
-}: {
-  /** 盤面の時刻と 3D の時刻の対応。つまみと秒の表示は 3D の秒 */
-  time: ViewTimeline;
-  reducedMotion: boolean;
-  follow: boolean;
-  onToggleFollow: () => void;
-  /** 幅が狭いとき。速さは、押すたびに変わる 1 つのボタンにする */
-  compact: boolean;
-}) {
+/** 再生の位置のつまみと秒。毎フレーム変わるので、React の state にせず、DOM へじかに書く */
+function Scrub({ time }: { /** 盤面の時刻と 3D の時刻の対応。つまみと秒は 3D の秒 */ time: ViewTimeline }) {
   const board = useBoard();
-  const moves = board.state.moves;
-  const steps = board.stepCount;
-  const step = board.viewStep;
+  const { moves } = board.state;
   const total = time.total;
-
-  // スクラブ位置・時刻表示は毎フレーム変わるためReact stateにせず、rAFでDOMへ直接書く
-  // （このバーは3D表示中のみマウント＝ポーリングも3D中のみ。値が変わらない間は書き込まない）
-  const scrubRef = useRef<HTMLInputElement | null>(null);
-  const timeRef = useRef<HTMLSpanElement | null>(null);
+  const { getTime } = board;
+  const bar = useRef<HTMLInputElement | null>(null);
+  const text = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     let raf = 0;
     let last = -1;
     const loop = () => {
-      const t = board.getTime();
+      const t = getTime();
       if (t !== last) {
         last = t;
         const v = time.toView(t);
-        if (scrubRef.current) scrubRef.current.value = String(v);
-        if (timeRef.current) timeRef.current.textContent = `${v.toFixed(1)}s / ${total.toFixed(1)}s`;
+        if (bar.current) bar.current.value = String(v);
+        if (text.current) text.current.textContent = `${v.toFixed(1)} / ${total.toFixed(1)}秒`;
       }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [time, total]);
-
-  const jumpToStepEnd = (s: number) => {
-    const t0 = stepStartTime(moves, s);
-    const d = stepDur(moves, s);
-    board.setActiveStep(s);
-    board.seek(t0 + d);
+  }, [time, total, getTime]);
+  if (!moves.length) return null;
+  const go = (view: number) => {
+    const t = time.toBoard(view);
+    // setActiveStep はその場面の頭へ飛ぶので、先に呼んでから、押した時刻へ合わせる
+    board.setActiveStep(stepAtTime(moves, t, board.stepCount));
+    board.seek(t);
   };
-  // 「全体をそのまま再生/一時停止」を主ボタンにする
-  // （場面単位の頭出しは‹ ›が担う）。reduced-motionはコマ送り＝最終状態へ即時ジャンプ
-  const playAll = () => {
-    if (board.isPlaying) {
-      board.stopPlay();
-      return;
-    }
-    if (reducedMotion) {
-      jumpToStepEnd(steps - 1);
-      return;
-    }
-    board.startPlay();
-  };
-  const goStep = (dir: 1 | -1) => {
-    const next = Math.min(steps - 1, Math.max(0, step + dir));
-    if (next === step) return;
-    board.stopPlay();
-    if (reducedMotion) {
-      jumpToStepEnd(next);
-    } else {
-      board.setActiveStep(next);
-      board.seek(stepStartTime(moves, next));
-    }
-  };
-  const onScrub = (view: number) => {
-    const v = time.toBoard(view);
-    // setActiveStepは内部で「その場面の先頭時刻」へseekし直すため、先にseek(v)してしまうと
-    // 直後のsetActiveStepがそのseekを上書きし、シークバーをどこへドラッグしても常に場面の
-    // 先頭へ戻ってしまう（＝スクラブが実質動かない）不具合があった。setActiveStepを先に
-    // 呼んでその場面内へ切り替えたうえで、board.seek(v)を最後に呼んで実際の位置を確定させる。
-    board.setActiveStep(stepAtTime(moves, v, steps));
-    board.seek(v);
-  };
-
-  const SPEEDS: [number, string][] = [
-    [0.25, "0.25x"],
-    [0.5, "0.5x"],
-    [1, "1x"],
-  ];
-
   return (
-    <div className="sp3dplay" role="group" aria-label="3D再生コントロール">
-      <button
-        type="button"
-        className="sp3dpbtn"
-        disabled={step <= 0}
-        title="前の場面"
-        onClick={() => goStep(-1)}
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        className={`sp3dpbtn main${board.isPlaying ? " on" : ""}`}
-        title={board.isPlaying ? "一時停止" : "最初から通しで再生"}
-        onClick={playAll}
-      >
-        {board.isPlaying ? <IconPause /> : <IconPlay />}
-      </button>
-      <button
-        type="button"
-        className="sp3dpbtn"
-        disabled={step >= steps - 1}
-        title="次の場面"
-        onClick={() => goStep(1)}
-      >
-        ›
-      </button>
+    <div className="sp3dplay">
       <input
-        ref={scrubRef}
+        ref={bar}
         className="sp3dscrub"
         type="range"
         min={0}
         max={Math.max(0.01, total)}
         step="any"
         defaultValue={0}
-        aria-label="再生位置"
-        onInput={(e) => onScrub(parseFloat((e.target as HTMLInputElement).value))}
+        aria-label="再生の位置"
+        onInput={(e) => go(parseFloat((e.target as HTMLInputElement).value))}
       />
-      <span className="sp3dtime" ref={timeRef}>
-        0.0s / {total.toFixed(1)}s
-      </span>
-      <span className="sp3dspeed" role="group" aria-label="再生速度">
-        {compact && (
-          <button
-            type="button"
-            className={`sp3dpbtn spd${board.speed !== 1 ? " on" : ""}`}
-            title="再生速度を変える"
-            onClick={() => {
-              const i = SPEEDS.findIndex(([v]) => v === board.speed);
-              board.setSpeed(SPEEDS[(i + 1) % SPEEDS.length][0]);
-            }}
-          >
-            速さ {SPEEDS.find(([v]) => v === board.speed)?.[1] ?? `${board.speed}x`}
-          </button>
-        )}
-        {!compact && SPEEDS.map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            className={`sp3dpbtn spd${board.speed === v ? " on" : ""}`}
-            title={`再生速度 ${label}`}
-            onClick={() => board.setSpeed(v)}
-          >
-            {label}
-          </button>
-        ))}
-      </span>
-      <button
-        type="button"
-        className={`sp3dpbtn follow${follow ? " on" : ""}`}
-        title="カメラがボールを追いかける"
-        onClick={onToggleFollow}
-      >
-        ボール追従
-      </button>
-      <span className="sp3dpstep">
-        場面{step + 1}/{steps}
+      <span className="sp3dtime" ref={text}>
+        0.0 / {total.toFixed(1)}秒
       </span>
     </div>
   );
@@ -1603,107 +1310,58 @@ function FollowBallController({
 
 export default function SetPiece3D({
   preset,
-  onPreset,
-  resetNonce = 0,
+  resetNonce,
   onReset,
-  helpOpen = false,
+  follow,
+  kick,
+  kicker,
+  helpOpen,
   onCloseHelp,
 }: {
   preset: CameraPresetId;
-  onPreset?: (id: CameraPresetId) => void;
-  /** 視点のボタン（SetPieceBoard.tsx CameraBar）を押すたびに増える値。同じ視点をもう一度
-   * 押したときも合わせ直すためのトリガー（CameraController参照）。 */
-  resetNonce?: number;
-  /** キーボードR（KeyboardFlyController）が呼ぶリセット関数。「リセット」ボタン
-   * （SetPieceBoard.tsx CameraBar）のonClickと同じ関数（俯瞰45°のボタンと同じ経路）を
-   * 親から渡してもらう＝ロジックの重複実装をしない。 */
-  onReset?: () => void;
-  /** 操作方法ヘルプパネルの開閉状態。開閉状態自体・sessionStorage永続化はSetPieceBoard側が
-   * 保持する（完全な制御コンポーネント。HelpPanel参照）。 */
-  helpOpen?: boolean;
-  /** ヘルプパネルの×ボタンから呼ぶ（親がhelpOpenをfalseへ）。 */
-  onCloseHelp?: () => void;
+  /** 視点のボタンを押すたびに増える値。同じ視点をもう一度押したときも合わせ直す（CameraController） */
+  resetNonce: number;
+  /** キーボードの R。「視点を戻す」と同じ */
+  onReset: () => void;
+  /** ボールを追う */
+  follow: boolean;
+  /** キック調整（ボタンは操作の欄。ここでは、ピッチを押した所へ蹴る） */
+  kick: Kick;
+  /** いま直している場面で蹴る人（押しても、その後ろのピッチを押したことにする） */
+  kicker: Actor | null;
+  /** 操作方法を重ねる（スマホだけ。PC は、右の列にいつも出している） */
+  helpOpen: boolean;
+  onCloseHelp: () => void;
 }) {
   const board = useBoard();
   const reducedMotion = usePrefersReducedMotion();
   const [quality, setQuality] = useSp3dQuality();
   const showHint = useFirst3dHint();
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const compact = useCompact(boxRef);
   const touch = useTouchDevice();
-  // ボール追従カメラのON/OFF。PlaybackBar(トグルUI)とCanvas内の
-  // FollowBallControllerで共有する
-  const [follow, setFollow] = useState(false);
-  // 3D直接操作(ドラッグ移動/ルート描き)の共有状態
+  // 選手・ボールをつかんで動かす間の状態
   const dragRef = useRef<Drag3DState | null>(null);
   const pointersRef = useRef(new Set<number>());
   const pressRef = useRef<KickPress | null>(null);
-  // キック調整(TPS)モード
-  const [kickEdit, setKickEdit] = useState(false);
-  const [kickBend, setKickBend] = useState(0);
-  /** 着地点を決める前に選んだボールの種類（線ができたあとは、線の種類を使う） */
-  const [nextTrajectory, setNextTrajectory] = useState<BallTrajectory>("ground");
   // 初回フレーム描画までの「準備中」オーバーレイ。RenderGate が最初の1コマで true にする
   const [booted, setBooted] = useState(false);
   const [slow, setSlow] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
   const onSceneReady = useCallback(() => setSceneReady(true), []);
   const isCoach = board.auth.role === "coach";
-  const setPieceKind = board.state.setPiece?.kind;
-  // スローインには曲がりが無い（2D の「ボールの軌道」と同じ）
-  const throwIn = setPieceKind === "throwin";
-  const kickName = throwIn ? "スローイン調整" : "キック調整";
-
-  // 現在の場面のボールmove(パス/シュート)のindex。キック調整の編集対象
-  const ballMoveIdx = board.state.moves.findIndex(
-    (m) =>
-      m.actor === "ball" &&
-      (m.step ?? 0) === board.activeStep &&
-      (moveKind(m) === "pass" || moveKind(m) === "shot")
-  );
-  const ballMove = ballMoveIdx >= 0 ? board.state.moves[ballMoveIdx] : null;
+  const kickEdit = kick.on && isCoach;
+  const throwIn = board.state.setPiece?.kind === "throwin" && kick.step === 0;
+  const ballMove = kick.move;
 
   /** 調整しているボールが着くとき（線がまだ無ければ、いまの場面の始まり）の、その人の場所 */
   const landingSpotOf = (actor: Actor): Point => {
     const st = board.state;
-    const m = st.moves[ballMoveIdx];
-    const t = m ? absStart(st.moves, m) + m.dur : stepStartTime(st.moves, board.activeStep);
+    const t = ballMove ? absStart(st.moves, ballMove) + ballMove.dur : stepStartTime(st.moves, kick.step);
     const p = actorPos(actor, t, st.moves, st.slots, st.ball, st.opponents, st.holder);
     return { x: p.x, y: p.y };
   };
-  /** ボールの線を作り直す。受け手・時間・種類の決め方は、2D の「ボールの軌道」と同じ */
-  const aimKick = (index: number, change: { target?: Point; bend?: number; trajectory?: BallTrajectory }) => {
-    const st = board.state;
-    const m = index >= 0 ? st.moves[index] : null;
-    const step = board.activeStep;
-    const start =
-      m?.path[0] ??
-      (step > 0
-        ? actorPos("ball", stepStartTime(st.moves, step), st.moves, st.slots, st.ball, st.opponents, st.holder)
-        : { x: st.ball.x, y: st.ball.y });
-    const target = change.target ?? m?.path[m.path.length - 1];
-    if (!target) return;
-    const trajectory = change.trajectory ?? (m ? moveTrajectory(m) : nextTrajectory);
-    // 受け手は、着くときにいる場所で選ぶ
-    const lands = m ? absStart(st.moves, m) + m.dur : stepStartTime(st.moves, step);
-    const there = st.slots.map((s, i) => ({ ...s, ...actorPos(i, lands, st.moves, st.slots, st.ball, st.opponents, st.holder) }));
-    const made = buildDeliveryMove({ from: start, target, trajectory, bend: 0, slots: there });
-    const path =
-      m && !change.target && change.bend === undefined
-        ? m.path
-        : makeBentPath(start, target, change.bend ?? (m ? estimateBend(m.path) : kickBend));
-    if (m) {
-      const aim = change.target ? { kind: made.kind, to: made.to } : {};
-      board.updateMove(index, { path, dur: made.dur, trajectory, ...aim });
-      return;
-    }
-    // ボールの線がまだ無ければ、いまのボールの位置から作る
-    board.addMove("ball", path);
-    board.updateMove(st.moves.length, { dur: made.dur, trajectory, kind: made.kind, to: made.to });
-  };
-  const onKickTarget = (p: Point) => aimKick(ballMoveIdx, { target: p, bend: kickBend });
+  const onKickTarget = (p: Point) => kick.able && kick.aim(kick.step, { target: p }, true);
   const onKickPress = (e: ThreeEvent<PointerEvent>, target: Point) => {
-    if (!kickEdit || !isCoach || e.button !== 0 || pointersRef.current.size > 1) return;
+    if (!kickEdit || e.button !== 0 || pointersRef.current.size > 1) return;
     e.stopPropagation();
     pressRef.current = {
       pointerId: e.pointerId,
@@ -1711,24 +1369,6 @@ export default function SetPiece3D({
       target,
     };
   };
-  const onKickBend = (b: number) => {
-    setKickBend(b);
-    if (ballMoveIdx >= 0) aimKick(ballMoveIdx, { bend: b });
-  };
-  const onKickTrajectory = (tr: BallTrajectory) => {
-    setNextTrajectory(tr);
-    if (ballMoveIdx >= 0) aimKick(ballMoveIdx, { trajectory: tr });
-  };
-  const toggleKickEdit = () => {
-    const next = !kickEdit;
-    setKickEdit(next);
-    if (next) {
-      // キッカーTPS視点へ。既存moveがあれば曲がりの初期値を推定
-      onPreset?.("kicker");
-      if (ballMove) setKickBend(estimateBend(ballMove.path));
-    }
-  };
-
   // 何人制シナリオかに応じたピッチ寸法一式。getPitchDimsは固定テーブル参照を返すため
   // （format 8|11の2値しか無い）、format不変の間はレンダーをまたいで同一オブジェクト参照になる
   // ＝下流のuseMemo([dims])はformat切替時だけ再計算される。
@@ -1783,7 +1423,7 @@ export default function SetPiece3D({
   };
   const getDragBall = (out: Vec3) => {
     const d = dragRef.current;
-    if (!d || !d.moved || d.actor !== "ball" || d.mode !== "move") return false;
+    if (!d || !d.moved || d.actor !== "ball") return false;
     out.x = d.at.x;
     out.y = 0.11;
     out.z = d.at.z;
@@ -1812,23 +1452,19 @@ export default function SetPiece3D({
     if (grabbed === "ball" && plan.ball.flights.some((f) => t > f.start && t < f.end)) return;
     e.stopPropagation();
     const st = board.state;
-    const mode = board.mode === "anim" && board.animTool === "draw" ? "route" : "move";
     // 投げる前のボールは手の中にある。人ごと、タッチラインに沿って動かす
     const thrower = plan.actions.find((a) => a.taker && a.clip === "throw_in" && t < a.contact);
-    const throwing = !!thrower && mode === "move" && (grabbed === "ball" || String(grabbed) === thrower.actorId);
+    const throwing = !!thrower && (grabbed === "ball" || String(grabbed) === thrower.actorId);
     const actor = throwing ? actorOf(thrower.actorId) : grabbed;
     const at = { x: 0, y: 0, z: 0 };
     locate(actor, at);
-    const p0 = actorPos(actor, board.getTime(), st.moves, st.slots, st.ball, st.opponents, st.holder);
     dragRef.current = {
       actor,
-      mode,
       pointerId: e.pointerId,
       down: { x: e.clientX, y: e.clientY, slop: slopOf(e.pointerType) },
       now: { x: e.clientX, y: e.clientY },
       moved: false,
       alongLine: throwing,
-      pts: [{ x: p0.x, y: p0.y }],
       grab: { x: e.point.x - at.x, y: e.point.y, z: e.point.z - at.z },
       seen: { x: at.x, z: at.z },
       at: { x: at.x, z: at.z },
@@ -1855,7 +1491,7 @@ export default function SetPiece3D({
       const move = landed && ballMovesOf(st.moves)[landed.index];
       if (move) {
         // 蹴ったあとのボールを動かすのは、着地点を変えること
-        aimKick(st.moves.indexOf(move), { target: shift(move.path[move.path.length - 1], 0.5) });
+        kick.aim(move.step ?? 0, { target: shift(move.path[move.path.length - 1], 0.5) });
       } else {
         const p = st.holder != null ? to : shift(st.ball, 0.5);
         if (st.holder != null) board.setHolder(null);
@@ -1883,8 +1519,9 @@ export default function SetPiece3D({
   const actorOf = (id: string): Actor => (id.startsWith("opp") ? (id as Actor) : Number(id));
   const onPlayerDown = (id: string, e: ThreeEvent<PointerEvent>) => {
     const actor = actorOf(id);
-    if (kickEdit) onKickPress(e, landingSpotOf(actor)); // 選手を押したら、その人へ
-    else beginActorDrag(actor, e);
+    if (!kickEdit) beginActorDrag(actor, e);
+    // 選手を押したら、その人へ。蹴る人は目の前に大きく立っているので、通り抜けて後ろのピッチへ
+    else if (actor !== kicker) onKickPress(e, landingSpotOf(actor));
   };
   /** ダブルクリックでの注目（目の高さの少し下へ） */
   const focusActor = (actor: Actor, e: { stopPropagation: () => void }) => {
@@ -1904,7 +1541,7 @@ export default function SetPiece3D({
 
   return (
     <div className="pitchwrap sp3dwrap">
-      <div ref={boxRef} className={`pitch sp3dpitch${compact ? " compact" : ""}${touch ? " touch" : ""}`}>
+      <div className={`pitch sp3dpitch${touch ? " touch" : ""}`}>
         <Canvas
           // percentage はやわらかい影、basic はふちの硬い影。軽は影を落とさず、足元の丸い影で代える
           shadows={quality === "mobile" ? false : softShadowsWork() ? "percentage" : "basic"}
@@ -1927,7 +1564,7 @@ export default function SetPiece3D({
           <SkyFollow />
           <MatchScene dims={dims} quality={quality} env={env} stadium={stadium} onReady={onSceneReady} />
           <ShapesFloor dims={dims} />
-          <MovesFloor dims={dims} plan={plan} />
+          <MovesFloor dims={dims} plan={plan} step={kick.step} />
           {playerAsset.data && motions && (
             <PlayerCrowd
               assets={playerAsset.data}
@@ -1964,7 +1601,7 @@ export default function SetPiece3D({
             dragRef={dragRef}
             pointersRef={pointersRef}
             pressRef={pressRef}
-            kickEdit={kickEdit && isCoach}
+            kickEdit={kickEdit}
             onKickPress={onKickPress}
             onKickTarget={onKickTarget}
             locate={locate}
@@ -2030,60 +1667,25 @@ export default function SetPiece3D({
             <div className="sp3dboot-sub">スタジアムを準備しています…</div>
           </div>
         )}
-        <QualityToggle quality={quality} onChange={setQuality} />
-        <HelpPanel open={helpOpen} touch={touch} onClose={onCloseHelp} />
-        {showHint && !helpOpen && (
+        {!kick.on && !helpOpen && <QualityToggle quality={quality} onChange={setQuality} />}
+        {showHint && touch && !helpOpen && !kick.on && (
           <div className="sp3dhint" role="status">
-            {touch ? "1本指で回す / 2本指で移動・ズーム" : "WASDで移動 / ドラッグで視点操作 / 操作方法 ?"}
+            1本指で回す・2本指で動かす
           </div>
         )}
-        {isCoach && (
-          <div className="sp3dkick" role="group" aria-label={kickName}>
-            <div className="sp3dkick-row">
-              {kickEdit && <span className="sp3dkick-hint">{touch ? "ピッチをタップ＝着地点" : "ピッチをクリック＝着地点"}</span>}
-              <button type="button" className={`sp3dqbtn${kickEdit ? " on" : ""}`} onClick={toggleKickEdit}>
-                {kickName}
-              </button>
+        {helpOpen && (
+          <div className="spplace sp3dhelp" role="dialog" aria-label="操作方法">
+            <div>
+              <Sp3dHelp canEdit={isCoach} />
             </div>
-            {kickEdit && (
-              <div className="sp3dkick-row">
-                {!throwIn && (
-                  <label className="sp3dkick-bend">
-                    巻き
-                    <input
-                      type="range"
-                      min={-60}
-                      max={60}
-                      step={2}
-                      value={kickBend}
-                      onChange={(e) => onKickBend(parseInt(e.target.value, 10))}
-                    />
-                  </label>
-                )}
-                <div className="sp3dkick-types">
-                  {(["ground", "driven", "lofted"] as BallTrajectory[]).map((tr) => (
-                    <button
-                      key={tr}
-                      type="button"
-                      className={`sp3dqbtn${(ballMove ? moveTrajectory(ballMove) : nextTrajectory) === tr ? " on" : ""}`}
-                      onClick={() => onKickTrajectory(tr)}
-                    >
-                      {trajectoryLabels(setPieceKind)[tr]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <button type="button" className="st-btn" onClick={onCloseHelp}>
+              閉じる
+            </button>
           </div>
         )}
-        <PlaybackBar
-          time={time}
-          reducedMotion={reducedMotion}
-          follow={follow}
-          onToggleFollow={() => setFollow((v) => !v)}
-          compact={compact}
-        />
+        {kick.on && <KickBar kick={kick} throwIn={throwIn} />}
       </div>
+      {kick.on && ballMove && !throwIn ? <KickBend kick={kick} /> : <Scrub time={time} />}
     </div>
   );
 }

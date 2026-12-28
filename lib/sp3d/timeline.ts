@@ -5,9 +5,9 @@
  * 10m を 0.6 秒で走ることになる。3D では、走る・飛ぶのに無理のない時間になるまで、その間だけ時計を
  * 遅く進める。盤面のデータと 2D の再生は変えない。動きどうしの前後も入れ替わらない。
  */
-import { absStart, durFromPath } from "../animation";
+import { absStart, alongPath, durFromPath } from "../animation";
 import { trajectoryApexM, worldPathLengthM, type PitchDims } from "../setPiece3d";
-import { moveKind, moveTrajectory, type BallTrajectory, type Move } from "../types";
+import { moveKind, moveTrajectory, type BallTrajectory, type Move, type Point } from "../types";
 
 /** 走る速さの上限（m/s）と、出だし・止まりの加速（m/s²） */
 const TOP_SPEED = 7.8;
@@ -15,6 +15,12 @@ const ACCEL = 6;
 const GRAVITY = 9.8;
 /** 走ってきた人が、すぐ蹴るときの踏み込みに要る時間（秒） */
 const SET_UP_S = 0.5;
+/** 走ってきた向きと逆の方へ蹴る（折り返す）人が、着いてから回り込んで蹴るまでの時間（秒） */
+const TURN_BACK_S = 0.9;
+/** 走る向きと蹴る向きが、これより離れていたら折り返し（度）。短いパスは、走りながら出せる向きがせまい */
+const TURN_BACK_DEG = 124;
+const TURN_BACK_PASS_DEG = 88;
+const SHORT_PASS_M = 18;
 
 export interface ViewTimeline {
   /** 盤面の長さ・3D の長さ（秒） */
@@ -48,6 +54,44 @@ export function flightSeconds(trajectory: BallTrajectory, shot: boolean, distM: 
 
 const isKick = (m: Move): boolean => m.actor === "ball" && moveKind(m) !== "dribble";
 
+/** 走り終えた所から、続けて蹴るボールと、走ってきた向きと蹴る向きの差（度。0〜180）。無ければ null */
+export function kickAfter(m: Move, moves: Move[], dims: PitchDims): { kick: Move; turn: number } | null {
+  if (m.path.length < 2) return null;
+  const end = absStart(moves, m) + m.dur;
+  const p = m.path[m.path.length - 1];
+  const kick = moves.find(
+    (b) =>
+      isKick(b) &&
+      b.to !== m.actor &&
+      b.path.length >= 2 &&
+      Math.abs(absStart(moves, b) - end) < 0.06 &&
+      Math.hypot(b.path[0].x - p.x, b.path[0].y - p.y) < 6
+  );
+  if (!kick) return null;
+  const way = (a: Point, b: Point) => Math.atan2((b.x - a.x) * dims.pitchWidthM, (b.y - a.y) * dims.pitchLengthM);
+  const turn = way(kick.path[0], kick.path[1]) - way(alongPath(m.path, 0.9), p);
+  return { kick, turn: (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * 180) / Math.PI };
+}
+
+/** 走り込んだ所へ、ちょうど浮き球が来る（頭で合わせる） */
+export function headsAfter(m: Move, moves: Move[]): boolean {
+  const end = absStart(moves, m) + m.dur;
+  return moves.some(
+    (b) => isKick(b) && b.to === m.actor && moveTrajectory(b) === "lofted" && Math.abs(absStart(moves, b) + b.dur - end) < 0.06
+  );
+}
+
+/** 折り返して蹴る人が、着いてから蹴るまでの時間。そうでなければ 0 */
+export function turnBackSeconds(m: Move, moves: Move[], dims: PitchDims): number {
+  const next = kickAfter(m, moves, dims);
+  if (!next || headsAfter(m, moves)) return 0;
+  const short =
+    moveKind(next.kick) === "pass" &&
+    moveTrajectory(next.kick) === "ground" &&
+    worldPathLengthM(next.kick.path, dims) < SHORT_PASS_M;
+  return next.turn > (short ? TURN_BACK_PASS_DEG : TURN_BACK_DEG) ? TURN_BACK_S : 0;
+}
+
 /** 盤面の動き 1 つに、3D で要る時間 */
 export function naturalSeconds(m: Move, moves: Move[], dims: PitchDims): number {
   let dist = worldPathLengthM(m.path, dims);
@@ -71,7 +115,7 @@ export function naturalSeconds(m: Move, moves: Move[], dims: PitchDims): number 
   }
   // 「速く・ゆっくり」を選んだぶんは、3D でも少し残す
   const chosen = clamp(Math.sqrt(m.dur / durFromPath(m.path)), 0.88, 1.8);
-  return runSeconds(dist) * chosen + setUp;
+  return runSeconds(dist) * chosen + Math.max(setUp, turnBackSeconds(m, moves, dims));
 }
 
 export function buildTimeline(moves: Move[], boardTotal: number, dims: PitchDims): ViewTimeline {

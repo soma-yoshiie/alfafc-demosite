@@ -73,7 +73,6 @@ import {
   loadNotebook,
   loadSetPieceWork,
   loadSettings,
-  loadSpBarOpen,
   loadState,
   loadTeamLogo,
   loadUserArticles,
@@ -84,7 +83,6 @@ import {
   saveNotebook,
   saveSetPieceWork,
   saveSettings,
-  saveSpBarOpen,
   saveState,
   saveTeamLogo,
   saveUserArticles,
@@ -99,14 +97,13 @@ import { SAMPLE_PLAYERS, SAMPLE_TEAM_NAME } from "@/lib/sampleTeam";
 import { sampleLibrary } from "@/lib/sampleLibrary";
 import { applyMessagePinned, isGroupKey, isOppKey, latestCounterpartTs } from "@/lib/chat";
 import { sampleGroupChat } from "@/lib/sampleChat";
-import { buildSetPieceState, getSetPiecePreset } from "@/lib/setPiecePresets";
 import {
   buildSetPieceLayout,
   DEFAULT_SETPIECE_LAYOUT_INPUT,
   type SetPieceLayout,
   type SetPieceLayoutInput,
 } from "@/lib/setPieceLayouts";
-import { buildDeliveryMove, getDelivery } from "@/lib/setPieceDelivery";
+import { freeSpot } from "@/lib/spFlow";
 
 /* ------------------------------------------------------------------ */
 /* Reducer                                                            */
@@ -114,6 +111,8 @@ import { buildDeliveryMove, getDelivery } from "@/lib/setPieceDelivery";
 
 type Action =
   | { type: "HYDRATE"; state: BoardState }
+  /** setpiece-touch: セットプレーの画面で直した分だけを差し替える */
+  | { type: "SP_EDIT"; patch: Partial<BoardState> }
   | { type: "SET_FORMATION"; key: string }
   | { type: "ASSIGN"; slot: number; pid: string }
   | { type: "REMOVE"; slot: number }
@@ -155,12 +154,6 @@ type Action =
       kind?: MoveKind;
       /** ボールmoveの到達先（パス/シュート生成時のみ指定） */
       to?: Actor | "goal";
-      /** trueのときはtoをundefinedであっても明示的に上書きする（レビュー指摘(1回目):
-       * セットプレーの軌道で狙う場所を誰も居ない所へ動かしたとき、前回のtoを消して
-       * 「受け手なし」に戻すために必要。指定なしは従来どおりtoが未指定なら既存値を温存する） */
-      toSet?: boolean;
-      /** ボールの弾道（セットプレーの軌道生成時のみ指定。setpiece-redesign §4） */
-      trajectory?: BallTrajectory;
     }
   | { type: "MERGE_MOVES"; moves: Move[]; step: number }
   | { type: "UPDATE_MOVE"; index: number; patch: Partial<Move> }
@@ -320,6 +313,9 @@ function reducer(state: BoardState, action: Action): BoardState {
     case "HYDRATE":
       return normalizeBoard(action.state);
 
+    case "SP_EDIT":
+      return { ...state, ...action.patch };
+
     case "SET_FORMATION": {
       const slots = buildSlots(action.key, state.slots);
       // レビュー指摘(1回目): 枠が減って弾き出されたスタメンは、REMOVE/UNASSIGN_MANYと同じ
@@ -440,24 +436,8 @@ function reducer(state: BoardState, action: Action): BoardState {
       return syncCarriedBall({ ...state, slots });
     }
 
-    case "SET_BALL": {
-      const ball = { x: action.x, y: action.y };
-      // ボールのトークンを動かしたら軌道の始点も追従する（moveのpathの先頭をballに
-      // 合わせて2次ベジェを作り直す。狙う場所・軌道・曲がりは維持する＝setpiece-redesign §4）
-      const delivery = state.setPiece ? getDelivery(state) : null;
-      if (!delivery) return { ...state, ball };
-      const idx = state.moves.findIndex((m) => m.actor === "ball" && (m.step ?? 0) === 0);
-      if (idx < 0) return { ...state, ball };
-      const rebuilt = buildDeliveryMove({
-        from: ball,
-        target: delivery.target,
-        trajectory: delivery.trajectory,
-        bend: delivery.bend,
-        slots: state.slots,
-      });
-      const moves = state.moves.map((m, i) => (i === idx ? rebuilt : m));
-      return { ...state, ball, moves };
-    }
+    case "SET_BALL":
+      return { ...state, ball: { x: action.x, y: action.y } };
 
     case "SET_HOLDER":
       return syncCarriedBall({ ...state, holder: action.holder });
@@ -544,10 +524,7 @@ function reducer(state: BoardState, action: Action): BoardState {
                 dur,
                 ...(action.start !== undefined ? { start: action.start } : {}),
                 ...(action.kind !== undefined ? { kind: action.kind } : {}),
-                // toSet指定時はtoがundefinedでも明示的に上書きする（狙う場所を誰も居ない所へ
-                // 動かしたら受け手なしに戻す＝レビュー指摘(1回目)。未指定時は従来どおり温存）
-                ...(action.toSet || action.to !== undefined ? { to: action.to } : {}),
-                ...(action.trajectory !== undefined ? { trajectory: action.trajectory } : {}),
+                ...(action.to !== undefined ? { to: action.to } : {}),
               }
             : m
         );
@@ -562,7 +539,6 @@ function reducer(state: BoardState, action: Action): BoardState {
             step: action.step,
             kind: action.kind ?? defaultKind(action.actor),
             to: action.to,
-            trajectory: action.trajectory,
           },
         ];
       }
@@ -1156,6 +1132,19 @@ interface BoardContextValue {
   preRoll: React.RefObject<null | ((go: () => void) => void)>;
   /** 再生の進みを遅くする口：時刻 → 進む割合（3D を開いている間だけ使う。null ならそのまま） */
   playRate: React.RefObject<null | ((t: number) => number)>;
+  /** ピッチの要素（pitchRef）が表す範囲。null なら state.pitchView のとおり（setpiece-touch.md §4：
+   * セットプレーの画面は、いつもピッチ全体の要素を、縮尺を変えて見せる） */
+  fieldView: React.RefObject<PitchViewMode | null>;
+  /** 再生で使う動き。null なら state.moves（つなぎ直した後の動きを見せる時に使う） */
+  poseMoves: React.RefObject<Move[] | null>;
+  /** 丸とボールの置き場所の決め方。null なら actorPos のとおり */
+  placeActor: React.RefObject<null | ((actor: Actor, t: number, moves: Move[], st: BoardState) => Point)>;
+  /** 図形を足す場所。null なら真ん中（拡大して見ている時は、いま見えている所の真ん中を入れておく） */
+  drawCenter: React.RefObject<Point | null>;
+  /** moves が全部終わった形で止めて見せる */
+  showPose: (st: BoardState, moves: Move[]) => void;
+  /** from 秒から to 秒まで（null なら最後まで）再生する */
+  playRange: (from: number, to: number | null) => void;
   showPaths: boolean;
   setShowPaths: (v: boolean) => void;
   fullplay: boolean;
@@ -1297,26 +1286,22 @@ interface BoardContextValue {
   /** 種別・攻守・人数（と将来のorigin）から新規セットプレー文書を作成し、setpiece画面へ
    * 遷移する（保存中のIDは外す。lib/setPieceLayouts.ts の buildSetPieceLayout を使う） */
   newSetPiece: (input: SetPieceLayoutInput) => void;
-  /** 現在のセットプレー文書へ、別プリセットの初期配置を適用し直す（保存中IDは変えない・旧データ用） */
-  applySetPiecePreset: (presetId: string) => void;
   /** 現在のセットプレー文書へ、種別・攻守・人数（と将来のorigin）から作った基本配置を
-   * 適用し直す（保存中IDは変えない。適用前の状態は1件だけ覚え、restoreSetPieceSnapshotで戻せる） */
+   * 適用し直す（保存中IDは変えない。戻すのは、画面の「戻す」） */
   applySetPieceLayout: (input: SetPieceLayoutInput) => void;
-  /** applySetPieceLayout/newSetPiece の直前の状態が残っており「元に戻す」を出せるか */
-  canRestoreSetPiece: boolean;
-  /** 直前のセットプレー配置（1件だけ）に戻す */
-  restoreSetPieceSnapshot: () => void;
   /** 直近に生成した基本配置から、slots/opponents/ballの座標が動かされたか（レビュー指摘(1回目):
    * トークンをドラッグしただけの手入れはmoves/shapes/drawingsに現れないため、isDirty()の
    * 「手が入っている」判定に組み込むための追加チェック。基準が無ければfalse＝従来どおり） */
   isSetPieceLayoutEdited: () => boolean;
   /** セットプレー文書を左右反転する */
   flipSetPieceX: () => void;
-  /** ボールの軌道（キック/スローのmove）を作成・更新する。nullで削除する（setpiece-redesign §4） */
-  setSetPieceDelivery: (move: Move | null) => void;
-  /** 「ボールの軌道」グループの開閉（Pitch側のDeliveryLayer表示可否も兼ねる。§4・§5） */
-  spTrajOpen: boolean;
-  setSpTrajOpen: (open: boolean) => void;
+  /** セットプレー文書の一部を差し替える（setpiece-touch.md。ピッチの上で描く・動かす） */
+  editSetPiece: (patch: Partial<BoardState>) => void;
+  /** セットプレー文書を、覚えておいた盤面へ戻す（1つ戻す。名簿は今の物のまま）。
+   * docId＝新しく作る前に開いていた、保存ずみの物へ戻る時だけ渡す */
+  rewindSetPiece: (st: BoardState, docId?: string | null) => void;
+  /** 別のセットプレー文書に替わるたびに増える数 */
+  spDocSeq: number;
   // コーチラボ（ユーザー投稿記事）
   userArticles: UserArticle[];
   /** 新規投稿を追加し、生成した記事IDを返す */
@@ -1958,10 +1943,7 @@ export function BoardProvider({
   const [currentSetPieceId, setCurrentSetPieceId] = useState<string | null>(
     () => loadSetPieceWork()?.currentId ?? null
   );
-  /** 「元に戻す」用に、基本配置を作り直す直前のBoardStateを1件だけ覚える
-   * （setpiece-redesign §1）。セットプレー文書(spState)専用で、戦術ボード(playState)には
-   * 影響しない。別の文書を開いた／新規作成したら破棄する */
-  const [spSnapshot, setSpSnapshot] = useState<BoardState | null>(null);
+  const [spDocSeq, setSpDocSeq] = useState(0);
   /** 直近に生成した基本配置のslots/opponents/ball座標（レビュー指摘(1回目)：isDirty()が
    * moves/drawings/shapesしか見ておらず、トークンをドラッグしただけの手入れを確認なしで
    * 作り直してしまうため、比較用の基準として持つ。保存データを引き継いだとき（編集履歴が
@@ -1978,16 +1960,6 @@ export function BoardProvider({
     const layout = buildSetPieceLayout(DEFAULT_SETPIECE_LAYOUT_INPUT);
     return snapshotSpLayout({ ball: layout.ball, slots: layout.slots, opponents: layout.opps });
   });
-  /** 「ボールの軌道」グループの開閉（setpiece-redesign §4・§5）。SetPieceBar（操作列の
-   * 開閉・要約表示）とPitch/DeliveryLayer（軌道の線・ハンドルの表示可否）の両方から
-   * 参照するため、他の3グループ（種類/表示/描く・動かす。SetPieceBar内のローカルstate）
-   * とは別にここに持つ。保存先(localStorage)はSetPieceBar側と同じキーのtrajフィールドを共有する */
-  const [spTrajOpen, setSpTrajOpenState] = useState<boolean>(() => !!loadSpBarOpen().traj);
-  const setSpTrajOpen = useCallback((open: boolean) => {
-    setSpTrajOpenState(open);
-    saveSpBarOpen({ ...loadSpBarOpen(), traj: open });
-  }, []);
-
   const state = sp ? spState : playState;
   // dispatch自体は「常に同じ関数」として安定させ、実体の切替はref経由で行う。
   // こうすることで、既存の useCallback（依存配列に dispatch を含まない49箇所）が
@@ -2318,6 +2290,10 @@ export function BoardProvider({
 
   // ---- refs ----
   const pitchRef = useRef<HTMLDivElement | null>(null);
+  const fieldView = useRef<PitchViewMode | null>(null);
+  const poseMoves = useRef<Move[] | null>(null);
+  const drawCenter = useRef<Point | null>(null);
+  const placeActor = useRef<null | ((actor: Actor, t: number, moves: Move[], st: BoardState) => Point)>(null);
   const tokenEls = useRef<Map<Actor, HTMLElement>>(new Map());
   const getPitchRect = useCallback(
     () => pitchRef.current?.getBoundingClientRect() ?? null,
@@ -2335,7 +2311,7 @@ export function BoardProvider({
     (actor: Actor, pr: DOMRect, pitchView: PitchViewMode | undefined): Point | null => {
       const wrap = tokenEls.current.get(actor);
       if (!wrap) return null;
-      const discEl = wrap.querySelector<HTMLElement>(actor === "ball" ? ".b" : ".disc");
+      const discEl = wrap.querySelector<HTMLElement>(actor === "ball" ? ".b, [data-disc]" : ".disc, [data-disc]");
       if (!discEl) return null;
       const r = discEl.getBoundingClientRect();
       const xPct = ((r.left + r.width / 2 - pr.left) / pr.width) * 100;
@@ -2360,8 +2336,9 @@ export function BoardProvider({
       const pr = getPitchRect();
       const t = play.current.t;
       const step = stepAtTime(s.moves, t, s.stepCount);
+      const view = fieldView.current ?? s.pitchView;
       const posFor = (a: Actor): Point =>
-        (pr && pr.width > 0 && pr.height > 0 ? discCenterFromRect(a, pr, s.pitchView) : null) ??
+        (pr && pr.width > 0 && pr.height > 0 ? discCenterFromRect(a, pr, view) : null) ??
         actorPos(a, t, s.moves, s.slots, s.ball, s.opponents, s.holder);
 
       // phase 1: read（ディスク実測位置の取得。getBoundingClientRect 呼び出しはここまで）
@@ -2371,14 +2348,14 @@ export function BoardProvider({
           if (sh.kind === "link") {
             const points = sh.actors
               .map((a) => posFor(a))
-              .map((p) => `${p.x.toFixed(1)},${yToTop(p.y, s.pitchView).toFixed(1)}`)
+              .map((p) => `${p.x.toFixed(1)},${yToTop(p.y, view).toFixed(1)}`)
               .join(" ");
             return { id: sh.id, kind: "link" as const, points, badge: null };
           }
           // hull: 凸包ポリゴン＋人数バッジ（重心）
           const screenPts = sh.actors.map((a) => {
             const p = posFor(a);
-            return { x: p.x, y: yToTop(p.y, s.pitchView) };
+            return { x: p.x, y: yToTop(p.y, view) };
           });
           const hull = convexHull(screenPts);
           const points = hull.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
@@ -2418,29 +2395,54 @@ export function BoardProvider({
     play.current.speed = speed;
   }, [speed]);
 
+  /** 時刻 t の形に、丸とボールを置く */
+  const placeTokens = useCallback((st: BoardState, moves: Move[], t: number) => {
+    const els = tokenEls.current;
+    const view = fieldView.current ?? st.pitchView;
+    const place = (actor: Actor) => {
+      const el = els.get(actor);
+      if (!el) return;
+      const q = placeActor.current
+        ? placeActor.current(actor, t, moves, st)
+        : actorPos(actor, t, moves, st.slots, st.ball, st.opponents, st.holder);
+      el.style.left = q.x + "%";
+      el.style.top = yToTop(q.y, view) + "%";
+    };
+    st.slots.forEach((_, i) => place(i));
+    (st.opponents ?? []).forEach((_, i) => place(`opp${i}`));
+    place("ball");
+  }, []);
+
+  const showPose = useCallback(
+    (st: BoardState, moves: Move[]) => {
+      placeTokens(st, moves, 1e6);
+      syncAttachedShapes(st);
+    },
+    [placeTokens, syncAttachedShapes]
+  );
+
+  /** いま再生する動きと、全体の長さ */
+  const playSource = (): { moves: Move[]; steps: number | undefined; total: number } => {
+    const st = stateRef.current;
+    const moves = poseMoves.current ?? st.moves;
+    const steps = poseMoves.current ? undefined : st.stepCount;
+    return { moves, steps, total: animTotal(moves, steps) };
+  };
+
   const applyPlayhead = useCallback(
     (t: number) => {
       const st = stateRef.current;
-      const els = tokenEls.current;
-      const place = (actor: Actor) => {
-        const el = els.get(actor);
-        if (!el) return;
-        const q = actorPos(actor, t, st.moves, st.slots, st.ball, st.opponents, st.holder);
-        el.style.left = q.x + "%";
-        el.style.top = yToTop(q.y, st.pitchView) + "%";
-      };
-      st.slots.forEach((_, i) => place(i));
-      (st.opponents ?? []).forEach((_, i) => place(`opp${i}`));
-      place("ball");
+      const { moves, steps } = playSource();
+      placeTokens(st, moves, t);
       // 場面別の描き込み表示を再生位置に追従させる
-      const step = stepAtTime(st.moves, t, st.stepCount);
+      const step = stepAtTime(moves, t, steps);
       setViewStep(step);
 
       // 選手追従図形（連結ライン・囲み枠）を再生位置に合わせて更新。
       // トークンの style を全て更新し終えた後に呼ぶため、ディスクの実測位置が使える。
       syncAttachedShapes(st);
     },
-    [setViewStep, syncAttachedShapes]
+    [placeTokens, setViewStep, syncAttachedShapes]
   );
 
   const stopPlay = useCallback(() => {
@@ -2461,7 +2463,7 @@ export function BoardProvider({
       const dt = ((ts - p.last) / 1000) * p.speed;
       p.last = ts;
       p.t += playRate.current ? dt * playRate.current(p.t) : dt;
-      const T = animTotal(stateRef.current.moves, stateRef.current.stepCount);
+      const T = playSource().total;
       const end = Math.min(T, playUntil.current ?? T);
       if (p.t >= end) {
         p.t = end;
@@ -2485,7 +2487,7 @@ export function BoardProvider({
     if (p.t === 0 && preRoll.current) {
       // 待っている間も、始まりの場面と時刻を見せる（終わりまで見たあとに、もう一度押したとき）
       applyPlayhead(0);
-      onTick.current?.(0, animTotal(stateRef.current.moves, stateRef.current.stepCount));
+      onTick.current?.(0, playSource().total);
       preRoll.current(() => {
         if (!p.playing) return;
         cancelAnimationFrame(p.raf);
@@ -2503,14 +2505,26 @@ export function BoardProvider({
       return;
     }
     playUntil.current = null;
-    const T = animTotal(stateRef.current.moves, stateRef.current.stepCount);
-    if (play.current.t >= T) play.current.t = 0;
+    if (play.current.t >= playSource().total) play.current.t = 0;
     play.current.playing = true;
     play.current.last = 0;
     setIsPlaying(true);
     beginTick();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beginTick]);
+
+  const playRange = useCallback(
+    (from: number, to: number | null) => {
+      stopPlay();
+      playUntil.current = to;
+      play.current.t = from;
+      play.current.playing = true;
+      play.current.last = 0;
+      setIsPlaying(true);
+      beginTick();
+    },
+    [stopPlay, beginTick]
+  );
 
   /** 指定場面だけを再生（動きが無ければ場面の頭出しのみ） */
   const playStep = useCallback(
@@ -2537,7 +2551,7 @@ export function BoardProvider({
     stopPlay();
     play.current.t = 0;
     applyPlayhead(0);
-    onTick.current?.(0, animTotal(stateRef.current.moves, stateRef.current.stepCount));
+    onTick.current?.(0, playSource().total);
   }, [stopPlay, applyPlayhead]);
 
   const seek = useCallback(
@@ -2545,7 +2559,7 @@ export function BoardProvider({
       stopPlay();
       play.current.t = t;
       applyPlayhead(t);
-      onTick.current?.(t, animTotal(stateRef.current.moves, stateRef.current.stepCount));
+      onTick.current?.(t, playSource().total);
     },
     [stopPlay, applyPlayhead]
   );
@@ -2807,7 +2821,7 @@ export function BoardProvider({
             : (st.opponents ?? [])[oppIndex(actor)];
       if (!p) return;
       el.style.left = p.x + "%";
-      el.style.top = yToTop(p.y, st.pitchView) + "%";
+      el.style.top = yToTop(p.y, fieldView.current ?? st.pitchView) + "%";
     });
     setFullplay(false);
     setSelActor(null);
@@ -3412,11 +3426,11 @@ export function BoardProvider({
         setPiece: item.setPiece,
       });
       setCurrentSetPieceId(id);
-      setSpSnapshot(null);
+      setSpDocSeq((n) => n + 1);
       // レビュー指摘(2回目・major): 別文書を開いたら基準も破棄する（前の文書の基準が
       // 残ったままだと、isSetPieceLayoutEdited()が新しい文書の座標をおかしな基準と比較して
       // しまう。この文書自体はcurrentSetPieceId!=nullでisDirty()が既にtrueを返すため
-      // 実害は無いが、setSpSnapshot(null)と同じ理由で揃えておく） */
+      // 実害は無いが、揃えておく） */
       setSpLayoutBaseline(null);
       setSheet({ type: null });
       setScreen("setpiece");
@@ -3490,10 +3504,6 @@ export function BoardProvider({
   const newSetPiece = useCallback(
     (input: SetPieceLayoutInput) => {
       const layout = buildSetPieceLayout(input);
-      // レビュー指摘(1回目): 種別チップ経由(applySetPieceLayout)は直前の盤面へ「元に戻す」で
-      // 戻せるのに、新規作成だけスナップショットを捨てていて非対称だった。別文書を開く
-      // （loadSetPiece/applyImport）ときだけ破棄し、新規作成は直前の盤面を1件だけ覚える
-      setSpSnapshot(stateRef.current);
       stopPlay();
       setMode("edit");
       setSelActor(null);
@@ -3513,6 +3523,7 @@ export function BoardProvider({
       });
       setSpLayoutBaseline(snapshotSpLayout({ ball: layout.ball, slots: layout.slots, opponents: layout.opps }));
       setCurrentSetPieceId(null);
+      setSpDocSeq((n) => n + 1);
       setSheet({ type: null });
       // 新規化したら必ずセットプレー画面へ移動する（newPlayと同じ配慮）
       setScreen("setpiece");
@@ -3521,36 +3532,11 @@ export function BoardProvider({
     [stopPlay, showToast, buildSetPieceStateFromLayout]
   );
 
-  /** 現在のセットプレー文書へ、別プリセットの初期配置を適用し直す（保存中IDは変えない＝上書き保存で反映）。
-   * 旧データ（ゴールキック・PK・旧CK/FK/スローインプリセット）用に残す。新規の種別・攻守・人数の
-   * チップ操作は applySetPieceLayout を使う */
-  const applySetPiecePreset = useCallback(
-    (presetId: string) => {
-      const preset = getSetPiecePreset(presetId);
-      if (!preset) return;
-      stopPlay();
-      setSelActor(null);
-      setSelMove(null);
-      const nextState = buildSetPieceState(
-        preset,
-        playStateRef.current.players,
-        playStateRef.current.teamName,
-        playStateRef.current.captain
-      );
-      spDispatch({ type: "HYDRATE", state: nextState });
-      setSpLayoutBaseline(snapshotSpLayout(nextState));
-      showToast(`「${preset.label}」を適用しました`);
-    },
-    [stopPlay, showToast]
-  );
-
   /** 現在のセットプレー文書へ、種別・攻守・人数（と将来のorigin）から作った基本配置を
-   * 適用し直す（保存中IDは変えない＝上書き保存で反映。setpiece-redesign §1）。
-   * 適用前の状態を1件だけ覚え、restoreSetPieceSnapshotで盤面そのものを戻せるようにする */
+   * 適用し直す（保存中IDは変えない＝上書き保存で反映。setpiece-redesign §1） */
   const applySetPieceLayout = useCallback(
     (input: SetPieceLayoutInput) => {
       const layout = buildSetPieceLayout(input);
-      setSpSnapshot(stateRef.current);
       stopPlay();
       setSelActor(null);
       setSelMove(null);
@@ -3566,22 +3552,11 @@ export function BoardProvider({
         ),
       });
       setSpLayoutBaseline(snapshotSpLayout({ ball: layout.ball, slots: layout.slots, opponents: layout.opps }));
-      showToast("基本配置を適用しました");
     },
-    [stopPlay, showToast, buildSetPieceStateFromLayout]
+    [stopPlay, buildSetPieceStateFromLayout]
   );
 
-  /** applySetPieceLayout/newSetPiece が直前に覚えたBoardStateへ戻す（プリセットidの
-   * 再適用ではなく盤面そのものを戻す＝setpiece-redesign §1）。1件だけなので戻したら消費する */
-  const restoreSetPieceSnapshot = useCallback(() => {
-    if (!spSnapshot) return;
-    spDispatch({ type: "HYDRATE", state: spSnapshot });
-    setSpLayoutBaseline(snapshotSpLayout(spSnapshot));
-    setSpSnapshot(null);
-    showToast("直前の配置に戻しました");
-  }, [spSnapshot, showToast]);
-
-  /** isDirty()（SetPieceBar.tsx）が使う追加チェック：直近に生成した基本配置から
+  /** 「新規作成」の前の確認が使う：直近に生成した基本配置から
    * slots/opponents/ballの座標が動かされたか（レビュー指摘(1回目)）。基準が無ければfalse */
   const isSetPieceLayoutEdited = useCallback((): boolean => {
     const baseline = spLayoutBaseline;
@@ -3601,33 +3576,14 @@ export function BoardProvider({
     spDispatch({ type: "FLIP_X" });
   }, []);
 
-  /** ボールの軌道（キック/スローのmove）を作成・更新・削除する（setpiece-redesign §4）。
-   * 実体は場面0のボールの最初のmove。moveがnullなら削除する。既存のADD_MOVE/DELETE_MOVE
-   * をそのまま再利用し、専用の保存形式は持たない。呼び出しはセットプレー画面からのみの
-   * 想定なのでspDispatch（spStateへ直接）を使う（flipSetPieceXと同じ流儀） */
-  const setSetPieceDelivery = useCallback((move: Move | null) => {
-    if (move == null) {
-      const idx = stateRef.current.moves.findIndex(
-        (m) => m.actor === "ball" && (m.step ?? 0) === 0
-      );
-      if (idx >= 0) spDispatch({ type: "DELETE_MOVE", index: idx });
-      return;
-    }
-    spDispatch({
-      type: "ADD_MOVE",
-      actor: "ball",
-      path: move.path,
-      step: 0,
-      start: move.start,
-      dur: move.dur,
-      kind: move.kind,
-      to: move.to,
-      // レビュー指摘(1回目): buildDeliveryMoveが返すtoは「未設定(undefined)」も正しい結果
-      // （狙う場所の近くに味方が居ない＝こぼれ球）なので、ADD_MOVEの「to未指定なら温存」規則に
-      // 巻き込まれないようtoSetで明示的に上書きする（さもないと前回の受け手が残り続ける）
-      toSet: true,
-      trajectory: move.trajectory,
-    });
+  const editSetPiece = useCallback((patch: Partial<BoardState>) => {
+    spDispatch({ type: "SP_EDIT", patch });
+  }, []);
+
+  const rewindSetPiece = useCallback((st: BoardState, docId?: string | null) => {
+    const now = stateRef.current;
+    spDispatch({ type: "HYDRATE", state: { ...st, players: now.players, teamName: now.teamName, captain: now.captain } });
+    if (docId !== undefined) setCurrentSetPieceId(docId);
   }, []);
 
   const createFolder = useCallback(
@@ -3728,7 +3684,7 @@ export function BoardProvider({
     if (toSetPiece) {
       spDispatch(importAction);
       setCurrentSetPieceId(null);
-      setSpSnapshot(null);
+      setSpDocSeq((n) => n + 1);
       // レビュー指摘(2回目・major): loadSetPieceと同じ理由で基準も破棄する
       setSpLayoutBaseline(null);
       setScreen("setpiece");
@@ -3813,23 +3769,11 @@ export function BoardProvider({
       playStep,
       addOpponent: () => {
         const n = (stateRef.current.opponents ?? []).length;
-        // PA拡大(paatk/padef。setpiece-redesign §6)は可視y範囲がboxatk/boxdefより狭い
-        // （約y70-100/0-30）ため、従来のy=58基準のままだと枠外（見えず触れない位置）に
-        // 追加されてしまう＝レビュー指摘(1回目)。PA拡大のときだけ可視範囲に収める
-        // （boxatk/boxdef/fullは従来どおり）
-        const view = stateRef.current.pitchView;
-        const y =
-          view === "paatk"
-            ? Math.min(96, 72 + Math.floor(n / 5) * 6)
-            : view === "padef"
-            ? Math.max(4, 28 - Math.floor(n / 5) * 6)
-            : 58 + Math.floor(n / 5) * 8;
-        // 中央付近に少しずつずらして置く
-        dispatch({
-          type: "ADD_OPPONENT",
-          x: 50 + ((n % 5) - 2) * 8,
-          y,
-        });
+        // セットプレーデザインでは、いま見えている所の空いている所へ。戦術ボードでは、中央付近に少しずつずらして置く
+        const at = drawCenter.current
+          ? freeSpot(stateRef.current, drawCenter.current)
+          : { x: 50 + ((n % 5) - 2) * 8, y: 58 + Math.floor(n / 5) * 8 };
+        dispatch({ type: "ADD_OPPONENT", x: at.x, y: at.y });
       },
       moveOpponent: (index, x, y) =>
         dispatch({ type: "MOVE_OPPONENT", index, x, y }),
@@ -3915,20 +3859,21 @@ export function BoardProvider({
       addShape: (kind) => {
         const id = newShapeId();
         let shape: Shape;
+        const { x, y } = drawCenter.current ?? { x: 50, y: 50 };
         if (kind === "zoneEllipse" || kind === "zoneRect") {
-          shape = { id, kind, x: 50, y: 50, w: 24, h: 16, color: shapeColor };
+          shape = { id, kind, x, y, w: 24, h: 16, color: shapeColor };
         } else if (kind === "arrow") {
           shape = {
             id,
             kind,
-            p0: { x: 40, y: 45 },
-            p1: { x: 60, y: 60 },
-            c: { x: 50, y: 56 },
+            p0: { x: x - 10, y: y - 5 },
+            p1: { x: x + 10, y: y + 10 },
+            c: { x, y: y + 6 },
             color: shapeColor,
           };
         } else {
           // 引数型を縮小したため、ここに到達するのは kind === "text" のみ
-          shape = { id, kind: "text", x: 50, y: 50, text: "テキスト", color: shapeColor };
+          shape = { id, kind: "text", x, y, text: "テキスト", color: shapeColor };
         }
         dispatch({ type: "ADD_SHAPE", shape });
         setSelShape(id);
@@ -4014,6 +3959,12 @@ export function BoardProvider({
       getTime: () => play.current.t,
       preRoll,
       playRate,
+      fieldView,
+      poseMoves,
+      placeActor,
+      drawCenter,
+      showPose,
+      playRange,
       showPaths,
       setShowPaths,
       fullplay,
@@ -4100,15 +4051,12 @@ export function BoardProvider({
       renameSetPiece,
       snapshotSetPiece,
       newSetPiece,
-      applySetPiecePreset,
       applySetPieceLayout,
-      canRestoreSetPiece: spSnapshot != null,
-      restoreSetPieceSnapshot,
       isSetPieceLayoutEdited,
       flipSetPieceX,
-      setSetPieceDelivery,
-      spTrajOpen,
-      setSpTrajOpen,
+      editSetPiece,
+      rewindSetPiece,
+      spDocSeq,
       userArticles,
       addUserArticle,
       updateUserArticle,
@@ -4166,6 +4114,8 @@ export function BoardProvider({
       resetPlay,
       seek,
       applyPlayhead,
+      showPose,
+      playRange,
       enterFullplay,
       exitFullplay,
       openSheet,
@@ -4239,15 +4189,12 @@ export function BoardProvider({
       renameSetPiece,
       snapshotSetPiece,
       newSetPiece,
-      applySetPiecePreset,
       applySetPieceLayout,
-      spSnapshot,
-      restoreSetPieceSnapshot,
       isSetPieceLayoutEdited,
       flipSetPieceX,
-      setSetPieceDelivery,
-      spTrajOpen,
-      setSpTrajOpen,
+      editSetPiece,
+      rewindSetPiece,
+      spDocSeq,
       userArticles,
       addUserArticle,
       updateUserArticle,

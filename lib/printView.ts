@@ -4,6 +4,7 @@
 import { stepCountOf, stepStartTime } from "./animation";
 import { renderTacticPng } from "./exportImage";
 import { frameSize, renderFrame } from "./renderFrame";
+import { spScenes, spTitle } from "./sp2d/picture";
 import type { BoardState } from "./types";
 
 function escapeHtml(s: string): string {
@@ -45,6 +46,9 @@ export function openPrintView(state: BoardState, title: string | null): boolean 
 
   const mainImg = renderTacticPng(state);
   const stepCount = stepCountOf(state.moves, state.stepCount);
+  const pics = state.setPiece
+    ? spScenes(state)
+    : Array.from({ length: stepCount }, (_, s) => ({ title: `場面${s + 1}`, png: renderScenePng(state, s) }));
 
   const d = new Date();
   const dateStr = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(
@@ -52,21 +56,15 @@ export function openPrintView(state: BoardState, title: string | null): boolean 
   ).padStart(2, "0")}`;
 
   let scenesHtml = "";
-  if (stepCount >= 2) {
-    const scenes: string[] = [];
-    for (let s = 0; s < stepCount; s++) {
-      const dataUrl = renderScenePng(state, s);
-      scenes.push(
-        `<div class="scene"><div class="scene-title">場面${s + 1}</div><img src="${dataUrl}" alt="場面${s + 1}" /></div>`
-      );
-    }
-    scenesHtml = `<h2>場面ごとのルート</h2><div class="scene-grid">${scenes.join("")}</div>`;
+  if (pics.length >= 2) {
+    const scenes = pics.map(({ title: name, png }) => `<div class="scene"><div class="scene-title">${escapeHtml(name)}</div><img src="${png}" alt="${escapeHtml(name)}" /></div>`);
+    scenesHtml = `<h2>${state.setPiece ? "場面ごとの動き" : "場面ごとのルート"}</h2><div class="scene-grid">${scenes.join("")}</div>`;
   }
 
   const teamName = escapeHtml(state.teamName ?? "マイチーム");
   const titleHtml = title ? ` ／ ${escapeHtml(title)}` : "";
-  const formation = escapeHtml(state.formation);
-  const docTitle = escapeHtml(title ?? "戦術ボード");
+  const formation = state.setPiece ? escapeHtml(spTitle(state)) : `フォーメーション：${escapeHtml(state.formation)}`;
+  const docTitle = escapeHtml(title ?? (state.setPiece ? "セットプレー" : "戦術ボード"));
 
   const html = `<!doctype html>
 <html lang="ja">
@@ -109,7 +107,7 @@ export function openPrintView(state: BoardState, title: string | null): boolean 
 <body>
   <header>
     <h1>${teamName}${titleHtml}</h1>
-    <div class="meta">フォーメーション：${formation}<br />${dateStr}</div>
+    <div class="meta">${formation}<br />${dateStr}</div>
   </header>
   <img class="main-img" src="${mainImg}" alt="フォーメーション" />
   ${scenesHtml}

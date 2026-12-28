@@ -3,6 +3,8 @@
 作成：2026-09-21／設計：fable5／実装：sonnet5／レビュー：opus5
 ブランチ：feature/groups-everywhere。対象：`components/SetPieceBoard.tsx`・`SetPieceBar.tsx`・`Header.tsx`・`Pitch.tsx` まわり・`BoardProvider.tsx`・`lib/`。スマホ・PC 両方。
 
+> **2026-12-25：画面は `setpiece-touch.md` で作り直した。** この仕様の §4（ボールの軌道）・§5（4 グループの操作列）・§6（表示範囲の作り方）・§9（CSS）は、その仕様に置き換わった。§3-2 の数字（% の間隔）も、実寸（m）に直した。いまも生きているのは、§0 の指示、種別 3 つと「種別 × 攻守 × 人数 × 位置」から配置を作る考え方（§1・§3）、「動かす」の切り替え（§2）、右上の「新規作成」（§7）。§13（3D）は `sp3d-models.md`。
+
 ## 0. ユーザー指示（原文の要点）
 
 1. ゴールキックと PK は要らない。

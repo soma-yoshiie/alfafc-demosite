@@ -568,16 +568,6 @@ header {
   box-shadow: 0 0 0 3px var(--accent), 0 3px 8px rgba(0, 0, 0, 0.55);
 }
 
-/* Phase0: セットプレーの種目別ズーム(boxatk/boxdef)は拡大構図のため、選手/相手/ボールの
-   表示サイズと当たり判定を1.15倍にして見やすさを揃える(.ball.dragと同じ倍率を流用)。
-   SetPieceBar側の状態marker(.spbar-presets.spview-box)を:has()で検知する
-   （トークン自体のJSX/コンポーネントは不可侵のためCSSのみで完結させる）。
-   half(旧仕様の残存文書)は対象外＝従来どおりのサイズのまま変えない。 */
-.spapp:has(.spbar-presets.spview-box) .tok,
-.spapp:has(.spbar-presets.spview-box) .ball {
-  transform: translate(-50%, -50%) scale(1.15);
-}
-
 /* ---------- Path overlay ---------- */
 .pathsvg {
   position: absolute;
@@ -4712,318 +4702,918 @@ body:has(.mhead) .teamapp .dynrow select {
   color: var(--accent);
 }
 
-/* ---------- セットプレーデザイン(SetPieceBar) ---------- */
-/* 種別チップ列にある「攻守」「人数」の小ラベル（ボタンではなく区切りの目印）。
-   レビュー指摘(1回目・minor): 11pxは§9「文字は12px以上」を満たしていなかった
-   （「まだ軌道がありません」「動かす」等、今回追加した文言も同じclassを使うため影響） */
-.spbar-label {
-  flex: 0 0 auto;
-  align-self: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--mut);
-  padding: 0 1px;
-}
-
-/* ---------- セットプレー操作列のグループ化(setpiece-redesign §5) ----------
-   操作列を「種類／ボールの軌道／表示／描く・動かす」の4グループへ分け、グループごとに
-   開閉できるようにする。見出しボタンの行(spgroups-head)と、開いたグループの中身
-   (spgroup-body。複数同時に開ける)を分けて積む。基底(このブロック)はスマホの見た目
-   （見出しは2×2・高さ44px・横スクロールしない）で、PCの1行横並び・高さ32pxは
-   「mobile-redesign PC reset」側で上書きする。 */
-.spgroups {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-}
-.spgroups-head {
+/* ===== setpiece-touch §3・§4: セットプレーデザインの画面（配置｜動き｜描く｜3D） ===== */
+/* スマホは縦に 切り替え → ピッチ → 流れの帯 → 操作。ピッチが、空いている高さを全部使う。
+   PC（右の列に切り替えと操作）は、PC ブロックの .spapp の規則 */
+.spbody {
+  flex: 1;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  padding: 8px 14px 4px;
+  grid-template: auto minmax(200px, 1fr) auto auto / minmax(0, 1fr);
+  grid-template-areas: "tabs" "stage" "strip" "panel";
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+  background: var(--surface-lowest);
 }
-.spgroup-head {
+.spstages {
+  grid-area: tabs;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  /* レビュー指摘(2回目・major): このボタンは.spgroups-head(display:grid)のグリッド項目の
-     ため、min-widthの既定(auto)だと中身(.spgroup-summary)がどれだけ長くても縮められず、
-     スマホ390pxで要約が長い（例「浮き球・右に曲げる」）とグリッド列ごと画面外へはみ出して
-     いた。0にしてグリッド枠まで縮められるようにする（.spgroup-summary側は元々min-width:0+
-     ellipsisを持つため、これだけで要約が正しく省略されるようになる） */
-  min-width: 0;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--outline);
-  border-radius: var(--r-md);
-  background: var(--surface-lowest);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
+  gap: 8px;
+  padding: 8px 16px;
 }
-.spgroup-head.on {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-  color: var(--accent);
+.spstages .mseg-item {
+  flex: 1;
+  height: 44px;
+  justify-content: center;
 }
-.spgroup-name {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-.spgroup-summary {
-  flex: 1 1 auto;
+.spstage {
+  grid-area: stage;
+  position: relative;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--mut);
+  background: var(--grass-b);
 }
-.spgroup-head.on .spgroup-summary {
-  color: var(--accent);
-}
-.spgroup-car {
-  flex: 0 0 auto;
-  font-size: 12px;
-  color: var(--mut);
-}
-.spgroup-head.on .spgroup-car {
-  color: var(--accent);
-}
-/* グループの中身の行。.fbarの横スクロール(overflow-x:auto)を折り返しへ上書きし、
-   スマホで横はみ出しが起きないようにする（§9） */
-.spgroup-body {
-  flex-wrap: wrap;
-  overflow-x: visible;
-}
-/* レビュー指摘(1回目・minor): グループの中身のチップ(CK/FK/スローイン/攻撃/守備/
-   8人制/11人制)・fmini(軌道を作る/＋相手/ペン/図形/アニメ等)・位置を選ぶ帯の「やめる」が
-   スマホで42px/37pxとなり、§9「タップ領域は44px以上」を満たしていなかった。基底
-   (スマホ既定)は44pxとし、PCは「mobile-redesign PC reset」で他の操作部品
-   (spgroup-head等)と同じ32pxへ戻す */
-.spgroup-body .chip,
-.spgroup-body .fmini,
-.spplacingbar .fmini {
-  min-height: 44px;
-}
-/* 「動かす」3択（両方｜味方だけ｜相手だけ。setpiece-redesign §2）。.spkindgrpは
-   「種類」グループの「攻守」「人数」ラベル＋その選択肢を1つの折り返し単位にまとめるのに
-   同じ文法を使う（レビュー指摘(1回目・minor): 折り返すとラベルが対応する選択肢から
-   切り離され、例えば「攻守」の下に守備だけが来て次行の「人数」の直前に見えてしまっていた） */
-.spkindgrp,
-.spmovegrp {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-}
-/* .spview3/.spviewbtn（表示範囲3択。全体｜ゴール前｜PA拡大＝setpiece-redesign §6）は
-   .spmove3/.spmovebtnと同じ分割ボタンの見た目をそのまま共用する。
-   レビュー指摘(1回目・minor): スマホでは同じ行に角丸999pxのピル(.chip/.fmini)と
-   角丸0pxのこの分割ボタンが混在して見た目の文法が揃わなかった。基底(スマホ)は
-   999px(端だけ丸い分割ボタン)にし、PCは「mobile-redesign PC reset」で
-   §9の規約どおり四角(--r-md)へ戻す */
-.spmove3,
-.spview3 {
-  display: inline-flex;
-  flex: 0 0 auto;
-  border: 1px solid var(--outline);
-  border-radius: 999px;
+/* 選手・ボール・線は、この枠の中でだけ動く */
+.spview {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
 }
-.spmovebtn,
-.spviewbtn {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-left: 1px solid var(--outline);
-  background: var(--surface-lowest);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
+.spview.still,
+.spview.st-draw {
+  cursor: default;
 }
-.spmovebtn:first-child,
-.spviewbtn:first-child {
-  border-left: 0;
-}
-.spmovebtn.on,
-.spviewbtn.on {
-  background: var(--accent-tint);
-  color: var(--accent);
-}
-
-/* ---------- セットプレー: 位置を選ぶモード（setpiece-redesign §3-1） ----------
-   FK/スローインの位置を選ぶ間、トークンは薄く・操作不可にし、ピッチ上に案内の帯を出す。
-   操作列(.spgroups)もタップの奪い合いを避けるため一緒にロックする */
-.spapp.sp-placing .tok,
-.spapp.sp-placing .ball,
-.spapp.sp-placing .deliveryhandle {
-  pointer-events: none;
-  opacity: 0.45;
-}
-/* レビュー指摘(1回目・minor): 位置を選ぶモード中も軌道のハンドルだけが濃いまま残り、
-   タップの死角（44x44）になっていた。線ごと隠す（ハンドルだけ薄くしても線と重なって
-   紛らわしいため） */
-.spapp.sp-placing .deliverysvg {
-  display: none;
-}
-.spapp.sp-placing .spgroups-head,
-.spapp.sp-placing .spgroup-body {
-  pointer-events: none;
-  opacity: 0.5;
-}
-.spapp.sp-placing .pitch {
+.spview.placing {
   cursor: crosshair;
 }
-.spplacingbar {
+.spview.holding {
+  cursor: grabbing;
+}
+.spfield {
   position: absolute;
-  left: 50%;
-  top: 8px;
-  transform: translateX(-50%);
-  z-index: 9;
-  max-width: 94%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--surface);
-  border: 1px solid var(--outline);
-  border-radius: var(--r-md);
-  padding: 6px 8px 6px 12px;
-  /* レビュー指摘(2回目・minor): この帯の裏側(ピッチ上端寄りの帯状の領域)がタップの死角に
-     なり、ゴールのすぐ前にキック位置を置けなかった。帯自体は透過させ、「やめる」ボタン
-     だけ受け取るようにする（帯の内側で起きたポインタ操作を無視するPitch.tsx側の既存の
-     isInPlacingBarチェックは、ボタン以外はもうこの要素をtargetにしないため無害のまま残る） */
-  pointer-events: none;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
 }
-.spplacingbar-text {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.spplacingbar .fmini {
-  pointer-events: auto;
-}
-
-/* ---------- セットプレー: ボールの軌道編集レイヤー（setpiece-redesign §4） ----------
-   軌道の線はトークンより上、狙う場所のハンドルはHTML要素にして44px四方のタップ領域を
-   確保する（SVG円のr指定だとピッチの表示サイズ次第でタップ領域が44pxを下回るため）。 */
-.deliverysvg {
+.spmarks,
+.splines {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 7;
+  overflow: visible;
   pointer-events: none;
 }
-.deliveryhandle {
+.spmarks * {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.spmarks .dot {
+  fill: #ffffff;
+  stroke: none;
+}
+.spmarks .net {
+  stroke: rgba(255, 255, 255, 0.4);
+  stroke-width: 1px;
+}
+.spmarks .goal {
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+/* 線の約束（走る＝実線、パス＝破線、ドリブル＝波線、シュート＝太い線） */
+.spl path {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.spl polygon,
+.spl circle {
+  fill: #ffffff;
+}
+.spl.pass .ink {
+  stroke-width: 2.5px;
+  stroke-dasharray: 8 6;
+  stroke-linecap: butt;
+}
+.spl.dribble .ink {
+  stroke-width: 2.5px;
+}
+.spl.shot .ink {
+  stroke-width: 4px;
+}
+.spl .under {
+  stroke: none;
+}
+.spl.on .under {
+  stroke: rgba(255, 255, 255, 0.32);
+  stroke-width: 12px;
+}
+.spl.opp .ink {
+  stroke-width: 1.5px;
+}
+.spl.opp {
+  opacity: 0.75;
+}
+.spl.dim {
+  opacity: 0.36;
+}
+.splines.faint {
+  opacity: 0.4;
+}
+.splines.draft {
+  z-index: 7;
+}
+/* 番号（ボールのプレーの順） */
+.spnum {
   position: absolute;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.spnum.on {
+  background: var(--accent);
+  color: #ffffff;
+}
+.spnum.dim {
+  opacity: 0.4;
+}
+/* 選手（大きさ --d は、ピッチの縮尺に合わせて SpField が入れる） */
+.sptok {
+  position: absolute;
+  z-index: 3;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  pointer-events: none;
+}
+.sptok.opp {
+  z-index: 2;
+}
+.spdisc {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  color: var(--ink);
+  font-size: clamp(14px, calc(var(--d) * 0.44), 17px);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.sptok.opp .spdisc {
+  background: #a03040;
+  border-color: #ffffff;
+  color: #ffffff;
+}
+.sptok.empty .spdisc {
+  background: rgba(255, 255, 255, 0.12);
+  border: 2px dashed rgba(255, 255, 255, 0.8);
+  color: #ffffff;
+}
+.sptok.on .spdisc {
+  box-shadow: 0 0 0 3px var(--accent), 0 0 0 5px #ffffff;
+}
+.sptok.lock {
+  opacity: 0.5;
+}
+.spname {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 1px);
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffffff;
+  white-space: nowrap;
+  /* 下を通る白い線に、字がまぎれないように（芝と同じ色のふち） */
+  text-shadow: -1px -1px var(--grass-b), 1px -1px var(--grass-b), -1px 1px var(--grass-b), 1px 1px var(--grass-b);
+}
+.spview.holding .spname,
+.spview.moving .spname {
+  visibility: hidden;
+}
+.spball {
+  position: absolute;
+  z-index: 6;
+  width: var(--b);
+  height: var(--b);
+  margin: calc(var(--b) / -2) 0 0 calc(var(--b) / -2);
+  pointer-events: none;
+}
+.spball i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ink) 0 26%, #ffffff 28%);
+  border: 1.5px solid var(--ink);
+}
+/* 何も描いていない時、ここから始める、の目印 */
+.spstart {
+  position: absolute;
+  z-index: 5;
   width: 44px;
   height: 44px;
-  transform: translate(-50%, -50%);
-  z-index: 7;
+  margin: -22px 0 0 -22px;
+  box-sizing: border-box;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  pointer-events: none;
+}
+/* つかんでいる間に出す物 */
+.spghost {
+  position: absolute;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  box-sizing: border-box;
+  border: 2px dashed rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.spring {
+  position: absolute;
+  z-index: 4;
+  width: calc(var(--d) + 14px);
+  height: calc(var(--d) + 14px);
+  margin: calc(var(--d) / -2 - 7px) 0 0 calc(var(--d) / -2 - 7px);
+  box-sizing: border-box;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.spgoal {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+.spgoal.on {
+  background: rgba(255, 255, 255, 0.8);
+}
+.splabel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  padding: 7px 12px;
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* 線を直す丸（先＝行き先、真ん中＝曲がり） */
+.sphandle {
+  position: absolute;
+  z-index: 8;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  box-sizing: border-box;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.sphandle.bend {
+  background: #ffffff;
+  border-color: var(--accent);
+}
+.spview.holding .sprange {
+  visibility: hidden;
+}
+/* お知らせの 1 行は、操作のボタンに重ねず、流れの帯のすぐ上に出す */
+.conshell:has(.spapp:not(.fullplay)) ~ .toast {
+  bottom: calc(284px + env(safe-area-inset-bottom));
+  width: max-content;
+}
+/* 見る範囲（ゴールとボールの、どちらとも反対の隅） */
+.sprange {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 30;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-  touch-action: none;
-}
-.deliveryhandle:active {
-  cursor: grabbing;
-}
-.deliveryhandledot {
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
+  border-radius: var(--r-md);
   background: var(--surface-lowest);
-  border: 2px solid var(--accent);
-}
-
-/* ---------- セットプレー: PA拡大（表示範囲「PA拡大」。setpiece-redesign §6） ----------
-   yの変換（lib/pitchView.ts）はboxatk/boxdefと同じ式のままにし、横方向の追加の切り出しは
-   ピッチの描画層(.pitchzoom)をCSSでscale(=100/72。x14〜86が画面いっぱいになる倍率)し、
-   外枠(.pitch)のoverflow:hiddenで切り抜く（Pitch.tsx参照）。原点はゴール側の辺の中央
-  （paatk=上辺=y100側／padef=下辺=y0側）。一様スケールなのでy方向も連動して狭まり、
-   可視範囲は42(boxatk/boxdefと同じ)÷(100/72)＝約30データ単位になる（§6の想定どおり）。
-   board.pitchRef/getPitchRect()はこの層のgetBoundingClientRectを返すため、
-   usePointerDrag等のポインタ変換はscale後の実測矩形を基準にした式のまま無改造で動く。 */
-.pitch.pazoom {
-  /* .pitch2dの overflow:visible（縁のトークン欠け対策）を、PA拡大では外枠での
-     正確な切り抜きを優先して打ち消す（枠の外に出たトークンは見えなくてよい＝§6） */
   overflow: hidden;
 }
+.sprange.low {
+  top: auto;
+  bottom: 8px;
+}
+.sprange.left {
+  right: auto;
+  left: 8px;
+}
+.sprange button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--outline);
+  background: none;
+  color: var(--ink);
+  font: 400 12px/1 var(--font-ui);
+  cursor: pointer;
+}
+.sprange button:first-child {
+  border-left: 0;
+}
+.sprange span {
+  align-self: center;
+  padding: 0 10px 0 12px;
+  font-size: 12px;
+  color: var(--mut);
+}
+.sprange button.on {
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 700;
+}
+/* 3D の上に出す、キック調整と操作方法 */
+.spplace {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.spplace span {
+  flex: 1;
+}
+.spplace .st-btn {
+  flex: none;
+  width: auto;
+}
+.sptouch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  background: #ffffff;
+  pointer-events: none;
+}
+.sptouch.l {
+  left: -4px;
+}
+.sptouch.r {
+  right: -4px;
+}
+.spview.placing .sptok,
+.spview.placing .spball {
+  opacity: 0.35;
+}
+/* 描き込みは「描く」の段だけで触れる。ほかの段では、指をピッチに通す */
+.spview .pathsvg {
+  z-index: 1;
+}
+.spview.st-draw .pathsvg.pen.active {
+  z-index: 20;
+}
+.spview:not(.st-draw) .pathsvg,
+.spview:not(.st-draw) .pathsvg *,
+.spview:not(.st-draw) .shapetext {
+  pointer-events: none !important;
+}
+
+/* 流れの帯（再生・場面・1つ戻す） */
+.spstrip {
+  grid-area: strip;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 52px;
+  border-bottom: 1px solid var(--outline);
+}
+.spplay {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0 8px 0 12px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  padding: 0;
+  cursor: pointer;
+}
+.spplay svg {
+  width: 20px;
+  height: 20px;
+}
+.spplay:disabled {
+  background: var(--surface);
+  color: var(--mut);
+  cursor: default;
+}
+.spchips {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  padding: 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.spchips::-webkit-scrollbar {
+  display: none;
+}
+.spstripnote {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 12px;
+  font-size: 14px;
+  color: var(--ink);
+}
+/* 位置を選んでいる間の案内 */
+.spstrip.ask .spstripnote {
+  padding-left: 16px;
+  font-weight: 700;
+}
+.spstrip.ask .st-btn {
+  flex: none;
+  width: auto;
+  margin-right: 8px;
+}
+.spchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--ink);
+  font: 400 14px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.spchip i {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.spchip.on {
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 700;
+}
+.spchip.on i {
+  background: var(--accent);
+}
+/* 配置の道具（左右反転・相手を足す・位置を選び直す） */
+.sptools {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-around;
+  padding: 0 8px;
+}
+/* アイコンの下に名前（1つ戻す・消す・配置の道具） */
+.spicon {
+  flex: none;
+  width: 52px;
+  height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  padding: 0;
+  font: 400 12px/1 var(--font-ui);
+  cursor: pointer;
+}
+.spicon svg {
+  width: 18px;
+  height: 18px;
+}
+.spicon.wide {
+  width: auto;
+  min-width: 44px;
+}
+.spicon.on {
+  border-radius: var(--r-md);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.sppanel .sptools {
+  flex: none;
+  justify-content: space-between;
+  padding: 0;
+}
+.sppanel .spicon.wide {
+  padding: 0 8px;
+}
+.spicon.wide .spline {
+  width: 34px;
+}
+.spicon:disabled {
+  color: var(--outline-strong);
+  cursor: default;
+}
+.spundo {
+  height: 52px;
+  border-left: 1px solid var(--outline);
+}
+.sptool {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: var(--r-md);
+  background: var(--surface-lowest);
+  color: var(--ink);
+  font: 400 14px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sptool svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.spicon .oppdot {
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  border-radius: 50%;
+  background: #a03040;
+}
+.sptool:disabled {
+  color: var(--mut);
+  cursor: default;
+}
+.sptool.on {
+  border-color: var(--accent-tint-strong);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* 段ごとの操作 */
+.sppanel {
+  grid-area: panel;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 8px 16px 12px;
+}
+/* 「動き」と 3D は、何を選んでも高さを変えない（ピッチが伸び縮みしないように） */
+.sppanel.p-move,
+.sppanel.p-view3d {
+  min-height: 116px;
+}
+.spseg {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.spseg .mseg-item {
+  flex: 1 0 auto;
+  height: 44px;
+  justify-content: center;
+}
+.sprow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 44px;
+}
+.sprow .spseg {
+  flex: 1 0 auto;
+}
+.sprow .spseg .mseg-item {
+  padding: 0 10px;
+}
+.p-move .sprow {
+  gap: 10px;
+}
+.p-move .sprow .spseg .mseg-item {
+  padding: 0 8px;
+}
+.sprow .sptool {
+  margin-left: auto;
+}
+p.splead {
+  margin: 4px 0 -4px;
+}
+.splead {
+  flex: none;
+  margin-right: -6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mut);
+}
+.spnext {
+  flex: 3 1 0;
+  min-width: 0;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.spnote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mut);
+}
+.spwhat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  color: var(--ink);
+}
+/* 名前と「だれから → だれへ」。1 行に入らないときは、名前の下へ */
+.spwhat > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  line-height: 1.4;
+}
+.spwhat b {
+  font-size: 15px;
+}
+.spwhat > span > span {
+  min-width: 0;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spwhat .spicon:last-child {
+  margin: 0 -10px 0 -4px;
+}
+/* 描き方（線の見本つき） */
+.splegend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.splegend li {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: center;
+  gap: 0 8px;
+  min-height: 44px;
+}
+.splegend svg {
+  grid-row: 1 / 3;
+}
+.spline {
+  width: 34px;
+  height: 14px;
+}
+.spline path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.8;
+}
+.spline.pass path:first-child {
+  stroke-dasharray: 5 3.4;
+}
+.spline.shot path:first-child {
+  stroke-width: 3.4;
+}
+.spline .tip {
+  fill: var(--ink);
+  stroke: none;
+}
+.splegend b {
+  align-self: end;
+  font-size: 14px;
+  line-height: 1.3;
+}
+.splegend span {
+  align-self: start;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--mut);
+}
+/* 描く（ペンと図形は、ほかの画面と同じ部品。ここでは指で押せる大きさにする） */
+.sppanel .penbar {
+  gap: 4px 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.sppanel .pengroup {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.sppanel .penswatch {
+  width: 44px;
+  height: 44px;
+  padding: 9px;
+  border: 0;
+  outline: 1px solid var(--outline-strong);
+  outline-offset: -9px;
+  background-clip: content-box !important;
+}
+.sppanel .penswatch.on {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.sppanel .penwidth,
+.sppanel .pendash,
+.sppanel .penscope,
+.sppanel .penact,
+.sppanel .shapetextinput {
+  height: 44px;
+  min-width: 44px;
+}
+.sppanel .penscope,
+.sppanel .penact,
+.sppanel .shapetextinput {
+  font-size: 14px;
+}
+/* 「1本戻す」は帯の「戻す」と、「閉じる」は上の切り替えと同じなので、この画面では出さない */
+.sppanel .penact.close,
+.sppanel .penact[title="1本戻す"] {
+  display: none;
+}
+.sppanel .pengroup:has(> .shapeadd) {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+}
+.sppanel .shapeadd {
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 4px;
+  border-color: var(--outline);
+  background: var(--surface-lowest);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+/* 図形を選んでいる間は、その図形の操作だけを出す */
+.sppanel .penbar:has(.penact.danger) .pengroup:has(> .shapeadd),
+.sppanel .penbar:has(.penact.danger) .pengroup:has(> [title="ピッチガイドの表示切替"]) {
+  display: none;
+}
+/* 3D の視点 */
+.spcams {
+  display: flex;
+  gap: 6px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.spcams::-webkit-scrollbar {
+  display: none;
+}
+.spcams .mseg-item {
+  height: 44px;
+}
+.spcams + .sprow {
+  gap: 8px;
+}
+/* 文章で作る */
+.spwords {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sheet .spwords {
+  padding: 4px 16px 24px;
+}
+.spwords textarea {
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  resize: vertical;
+  line-height: 1.5;
+}
+.spwordsex {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.spwordsex .sptool {
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+}
+/* 3D 表示は、ピッチの枠いっぱいに置く（絵の下に、再生の位置のつまみ） */
+.spstage .pitchwrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.spstage .sp3dpitch {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* 全画面の再生 */
+.spapp.fullplay {
+  max-width: none;
+}
+.spapp.fullplay .spbody {
+  display: block;
+  padding: 0;
+}
+.spapp.fullplay .spstage {
+  height: 100%;
+}
+.spapp.fullplay .spstages,
+.spapp.fullplay .spstrip,
+.spapp.fullplay .sppanel,
+.spapp.fullplay .sprange,
+.spapp.fullplay .sp3dplay {
+  display: none;
+}
+
+/* 戦術ボードの描画層（丸・線・ペンが乗る。.pitch の中いっぱい） */
 .pitchzoom {
   position: absolute;
   inset: 0;
-  --sp-pa-scale: calc(100 / 72);
-  --sp-pa-inv: calc(72 / 100);
-}
-.pitchzoom.pazoom-atk {
-  transform: scale(var(--sp-pa-scale));
-  transform-origin: 50% 0%;
-}
-.pitchzoom.pazoom-def {
-  transform: scale(var(--sp-pa-scale));
-  transform-origin: 50% 100%;
-}
-/* トークン・ボール・軌道のハンドル・図形の文字は逆倍率をかけて画面上の大きさを保つ
-  （拡大しすぎない＝§6）。spview-boxが同時に付くため571行の1.15倍(ゴール前と同じ見やすさ)は
-   保ったまま、PA拡大分(--sp-pa-scale)だけを打ち消す。この規則は同じ詳細度の571行より
-   ソース順で後にあるため、PA拡大時はこちらが勝つ。
-   レビュー指摘(1回目・major): SetPieceBar(.spbar-presets)はスタッフのみ描画される
-   （選手はisCoach===falseでnullを返す）ため、:has(.spbar-presets.spview-pa)は選手には
-   一切マッチせず、選手がPA拡大の文書を開くと.pitchzoom側の拡大(--sp-pa-scale)だけが
-   無補正で掛かっていた。Pitch.tsx側が役割に関係なく必ず付けるクラス(.pitchzoom.pazoom-*)
-   も条件に加える（スタッフ向けの:has()セレクタは、既存の571行との詳細度タイの勝敗
-   （ソース順）を変えないよう残したまま追加する） */
-.pitchzoom.pazoom-atk .tok,
-.pitchzoom.pazoom-atk .ball,
-.pitchzoom.pazoom-def .tok,
-.pitchzoom.pazoom-def .ball,
-.spapp:has(.spbar-presets.spview-pa) .tok,
-.spapp:has(.spbar-presets.spview-pa) .ball {
-  transform: translate(-50%, -50%) scale(calc(1.15 * var(--sp-pa-inv, 1)));
-}
-.pitchzoom.pazoom-atk .deliveryhandle,
-.pitchzoom.pazoom-def .deliveryhandle,
-.spapp:has(.spbar-presets.spview-pa) .deliveryhandle {
-  transform: translate(-50%, -50%) scale(var(--sp-pa-inv, 1));
-}
-.pitchzoom.pazoom-atk .shapetext,
-.pitchzoom.pazoom-atk .hullcount,
-.pitchzoom.pazoom-def .shapetext,
-.pitchzoom.pazoom-def .hullcount,
-.spapp:has(.spbar-presets.spview-pa) .shapetext,
-.spapp:has(.spbar-presets.spview-pa) .hullcount {
-  transform: translate(-50%, -50%) scale(var(--sp-pa-inv, 1));
-}
-/* レビュー指摘(1回目・minor): 「ボールの軌道」の線もPA拡大の1.39倍がそのまま掛かって
-   太くなっていた（viewBox上のstroke-widthはpx換算で.pitchzoomの拡大率に比例するため）。
-   このレイヤーは今回新設のものなのでstroke-widthだけ逆倍率を掛けて元の太さに戻す
-   （役割に関係ないPitch.tsx側のクラスを条件にするため選手側でも効く） */
-.pitchzoom.pazoom-atk .deliverysvg polyline,
-.pitchzoom.pazoom-def .deliverysvg polyline {
-  stroke-width: calc(0.9 * var(--sp-pa-inv, 1));
-}
-/* レビュー指摘(2回目・major): ルート矢印・ペン・図形の線(.pathsvg)自体はPathLayer/PenLayer/
-   ShapesLayer側でJSから逆倍率(lib/pitchView.ts paZoomStrokeScale)を掛けて解決したが、
-   図形の選択ハンドル(.shapehandle)・補助線(.shapeguide)はCSS(globals.css)側の固定値の
-   まま(値がここでも固定のためdeliverysvgと同じ手法で対応できる) */
-.pitchzoom.pazoom-atk .shapehandle,
-.pitchzoom.pazoom-def .shapehandle {
-  stroke-width: calc(0.5 * var(--sp-pa-inv, 1));
-}
-.pitchzoom.pazoom-atk .shapeguide,
-.pitchzoom.pazoom-def .shapeguide {
-  stroke-width: calc(0.3 * var(--sp-pa-inv, 1));
 }
 
 /* ---------- セットプレー3Dビューア ---------- */
@@ -5170,448 +5760,81 @@ body:has(.mhead) .teamapp .dynrow select {
   font-weight: 700;
   pointer-events: none;
 }
-/* SetPieceBarの3D切替チップ・カメラプリセットバーの「2Dに戻る」は既存の.fmini語彙をそのまま使う。
-   3D中はカメラプリセットバー(.sp3dbar)がSetPieceBarの代わりに表示される */
-.sp3dbar {
-  align-items: center;
-}
-/* 3Dビューの品質トグル（高/中/軽の3段）。CameraBar(.sp3dbar)はcomponents/SetPieceBoard.tsx側
-   （このタスクでは編集不可）が描画しているため差し込めず、代わりに3Dビュー自体(.sp3dpitch。
-   position:relative + overflow:hidden 済み)の右上に浮かせるオーバーレイとして実装する。
-   ボタンは3つに増えたが、1文字ラベル(高/中/軽)×同じpadding/gapのため既存レイアウトのまま
-   横幅に収まる（新規CSSは追加していない）。 */
-.sp3dquality {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 5;
-  display: flex;
-  gap: 4px;
-  background: rgba(10, 14, 12, 0.42);
-  border-radius: 999px;
-  padding: 3px;
-}
-.sp3dqbtn {
-  border: none;
-  border-radius: 999px;
-  padding: 5px 11px;
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.82);
-  background: transparent;
-  cursor: pointer;
-}
-/* mobile-redesign B-2: 選択=青(同じ3Dビュー内の.sp3dpbtn.spd.on等と同じ配色に統一) */
-.sp3dqbtn.on {
-  background: var(--accent);
-  color: #ffffff;
-}
-.sp3dqbtn:active {
-  transform: scale(0.94);
-}
-/* 3Dビューの再生コントロール（再生/停止・場面送り）。QualityToggle(.sp3dquality)と同じ理由で
-   親(.sp3dbar=CameraBar、components/SetPieceBoard.tsx側でこのタスクでは編集不可)へは
-   差し込めず、代わりに3Dビュー自体(.sp3dpitch)の下部中央に浮かせるオーバーレイにする */
+/* setpiece-touch §3-4: 3D の段。画質はピッチの「見る範囲」（.sprange）と同じ形で右上に、
+   再生の位置のつまみは、絵の下の 1 本の帯に置く（再生・視点・速さのボタンは .spstrip と .sppanel） */
 .sp3dplay {
-  position: absolute;
-  left: 50%;
-  bottom: 10px;
-  transform: translateX(-50%);
-  z-index: 5;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  background: rgba(10, 14, 12, 0.42);
-  border-radius: 999px;
-  padding: 4px;
+  gap: 12px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--outline);
+  background: var(--surface-lowest);
 }
-.sp3dpbtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 999px;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  font-family: var(--font-ui);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1;
-  color: rgba(255, 255, 255, 0.86);
-  background: transparent;
-  cursor: pointer;
-}
-.sp3dpbtn svg {
-  width: 13px;
-  height: 13px;
-}
-/* mobile-redesign B-2: 主要ボタン=青(同じ3Dビュー内の.sp3dpbtn.spd.on等と同じ配色に統一) */
-.sp3dpbtn.main {
-  width: 32px;
-  height: 32px;
-  background: var(--accent);
-  color: #ffffff;
-}
-.sp3dpbtn.main.on {
-  background: #ff5d6c;
-  color: #ffffff;
-}
-.sp3dpbtn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.sp3dpbtn:active:not(:disabled) {
-  transform: scale(0.92);
-}
-.sp3dpstep {
-  padding: 0 8px 0 2px;
-  font-size: 11px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.86);
-  white-space: nowrap;
-}
-/* 拡張コントロール: シークバー・時刻・速度・ボール追従 */
 .sp3dscrub {
-  width: 150px;
-  margin: 0 4px;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
   accent-color: var(--accent);
+}
+.spbend {
+  font-size: 14px;
+  color: var(--ink);
+}
+.spbend span {
+  color: var(--mut);
 }
 .sp3dtime {
-  font-size: 10px;
-  font-weight: 700;
+  flex: none;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--mut);
   white-space: nowrap;
 }
-.sp3dspeed {
-  display: flex;
-  gap: 2px;
-  margin-left: 4px;
+.sp3dhelp {
+  align-items: flex-start;
+  padding: 12px 8px 12px 14px;
+  font-weight: 400;
 }
-.sp3dpbtn.spd,
-.sp3dpbtn.follow {
-  width: auto;
-  padding: 0 8px;
-  font-size: 10px;
+.sp3dhelp > div {
+  flex: 1;
+  min-width: 0;
 }
-.sp3dpbtn.spd.on,
-.sp3dpbtn.follow.on {
-  background: var(--accent);
-  color: #ffffff;
-}
-/* 味方/相手トークンの固定（誤操作防止）。SetPieceBoardがルートへ付ける
-   .sp-lock-own/.sp-lock-opp で該当トークンのポインタ操作を遮断し、見た目も薄くする */
-.spapp.sp-lock-own .tok:not(.opp) {
-  pointer-events: none;
-}
-.spapp.sp-lock-own .tok:not(.opp) .disc {
-  opacity: 0.55;
-  filter: saturate(0.55);
-}
-.spapp.sp-lock-opp .tok.opp {
-  pointer-events: none;
-}
-.spapp.sp-lock-opp .tok.opp .disc {
-  opacity: 0.55;
-  filter: saturate(0.55);
-}
-/* 3Dキック調整(TPS)のオーバーレイ。QualityToggle(.sp3dquality)の下に縦積み */
-.sp3dkick {
-  position: absolute;
-  top: 46px;
-  right: 10px;
-  z-index: 5;
+.sp3dkeys {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-width: calc(100% - 20px);
-}
-.sp3dkick-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: inherit;
-}
-.sp3dkick-types {
-  display: flex;
-  gap: 4px;
-}
-.sp3dkick .sp3dqbtn {
-  background: rgba(10, 14, 12, 0.55);
-  color: rgba(255, 255, 255, 0.9);
-  border: none;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.sp3dkick .sp3dqbtn.on {
-  background: var(--accent);
-  color: #ffffff;
-}
-.sp3dkick-hint,
-.sp3dkick-bend {
-  display: flex;
-  align-items: center;
   gap: 6px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: rgba(10, 14, 12, 0.55);
-  font-size: 12px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.9);
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
 }
-.sp3dkick-bend input {
-  width: 110px;
-  accent-color: var(--accent);
-}
-/* 操作方法ヘルプパネル（Camera UX Overhaul V3、10項）。CameraBar(.sp3dbar)側の
-   「操作方法 ?」ボタン（components/SetPieceBoard.tsx側、このタスクでは編集不可）で開閉し、
-   QualityToggle(.sp3dquality)・sp3dkickと同じ理由で3Dビュー自体(.sp3dpitch)の左下に浮かせる
-   オーバーレイとして実装する。既存の.sp3dkickと同じ暗色ガラス調・幅上限300pxの小さな箱に
-   とどめ、大きな不透明パネルにしない。 */
-/* ヘルプパネルはMacBook相当(1440×900)のピッチ描画領域の25%未満に収める要件があるため、
-   行間・余白・幅を詰めた密度で組む（実測: 幅265×高347px=26%で超過→本設定で約22%） */
-.sp3dhelp {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  z-index: 6;
-  width: max-content;
-  max-width: 260px;
-  padding: 8px 28px 8px 10px;
-  border-radius: 12px;
-  background: rgba(10, 14, 12, 0.78);
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 10.5px;
-  line-height: 1.3;
-}
-/* mobile-redesign B-2: 見出し=青(同じ3Dビュー内の他の選択色と同じ配色に統一) */
-.sp3dhelp-h {
-  margin: 5px 0 2px;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-}
-.sp3dhelp-h:first-child {
-  margin-top: 0;
-}
-.sp3dhelp-row {
+.sp3dkeys > div {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  color: rgba(255, 255, 255, 0.86);
-  white-space: nowrap;
+  justify-content: space-between;
+  gap: 12px;
 }
-.sp3dhelp-note {
-  padding: 0 0 1px;
-  font-size: 9.5px;
-  color: rgba(255, 255, 255, 0.55);
+.sp3dkeys dd {
+  margin: 0;
+  color: var(--mut);
+  text-align: right;
 }
-.sp3dkbd {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.12);
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #ffffff;
-}
-/* ×は見た目の字形は小さいまま、当たり判定を24×24px確保する（タッチ/トラックパッドの誤操作防止） */
-.sp3dhelp-close {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0;
-}
-.sp3dhelp-close:active {
-  transform: scale(0.9);
-}
-/* 初回ヒントトースト（10項「Discoverability」）。3Dを開いたセッション初回だけsessionStorageで
-   一度きり出す小さな案内（約6秒で自動的に消える）。.sp3dplay(下部中央の再生バー)と重ならない
-   よう、その上に浮かせる */
+/* 初めて 3D を開いた時だけの、短い案内（約 6 秒で消える） */
 .sp3dhint {
   position: absolute;
   left: 50%;
-  bottom: 52px;
+  bottom: 12px;
   transform: translateX(-50%);
   z-index: 5;
   max-width: 86%;
-  padding: 6px 12px;
+  padding: 8px 14px;
   border-radius: 999px;
   background: rgba(10, 14, 12, 0.72);
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 11px;
-  font-weight: 600;
+  color: #ffffff;
+  font-size: 14px;
   white-space: nowrap;
   pointer-events: none;
-}
-
-/* ===== sp3d-models §11: 3D の表示の幅が狭いとき（.compact。620px 未満）と、指で触る端末（.touch）=====
-   再生バーは 1 段だと幅 518px が要り、スマホ（幅 366px）では再生ボタンが画面の外に出ていた。
-   1 段目＝再生・位置・時刻、2 段目＝場面の送り・速さ・ボール追従 に組み替える。
-   どちらの印も SetPiece3D.tsx が付ける（置かれた場所の幅で決めるので、PC の広い表示は変わらない） */
-.sp3dpitch.compact .sp3dplay {
-  left: 8px;
-  right: 8px;
-  bottom: 8px;
-  transform: none;
-  flex-wrap: wrap;
-  gap: 2px 4px;
-  padding: 4px 6px;
-  border-radius: 10px;
-}
-.sp3dpitch.compact .sp3dpbtn {
-  flex: 0 0 auto;
-  order: 4;
-}
-.sp3dpitch.compact .sp3dpbtn.main {
-  order: 1;
-}
-.sp3dpitch.compact .sp3dscrub {
-  order: 2;
-  flex: 1 1 calc(100% - 150px);
-  width: auto;
-  min-width: 0;
-}
-.sp3dpitch.compact .sp3dtime {
-  order: 3;
-  flex: 0 0 auto;
-  min-width: 76px;
-  text-align: right;
-  font-size: 12px;
-}
-.sp3dpitch.compact .sp3dpstep {
-  order: 5;
-  padding: 0 2px;
-  font-size: 12px;
-}
-.sp3dpitch.compact .sp3dpbtn:nth-child(3) {
-  order: 6;
-}
-.sp3dpitch.compact .sp3dspeed {
-  order: 7;
-  margin-left: auto;
-}
-.sp3dpitch.compact .sp3dpbtn.follow {
-  order: 8;
-}
-.sp3dpitch.compact .sp3dpbtn.spd,
-.sp3dpitch.compact .sp3dpbtn.follow {
-  padding: 0 10px;
-  font-size: 12px;
-}
-.sp3dpitch.compact .sp3dhint {
-  bottom: 86px;
-}
-.sp3dpitch.compact .sp3dhelp {
-  top: 56px;
-  bottom: auto;
-}
-.sp3dpitch.touch .sp3dpbtn {
-  min-width: 44px;
-  height: 44px;
-  font-size: 18px;
-}
-.sp3dpitch.touch .sp3dpbtn svg {
-  width: 16px;
-  height: 16px;
-}
-.sp3dpitch.touch .sp3dpbtn.main {
-  width: 44px;
-  height: 44px;
-}
-.sp3dpitch.touch .sp3dpbtn.spd,
-.sp3dpitch.touch .sp3dpbtn.follow {
-  padding: 0 10px;
-  font-size: 12px;
-}
-.sp3dpitch.touch .sp3dscrub {
-  height: 44px;
-}
-.sp3dpitch.touch .sp3dtime,
-.sp3dpitch.touch .sp3dpstep {
-  font-size: 12px;
-}
-.sp3dpitch.touch .sp3dhint {
-  font-size: 12px;
-}
-.sp3dpitch.compact.touch .sp3dhint {
-  bottom: 112px;
-}
-.sp3dpitch.touch .sp3dhelp {
-  font-size: 12px;
-  line-height: 1.6;
-}
-.sp3dpitch.touch .sp3dhelp-h {
-  font-size: 12px;
-}
-.sp3dpitch.touch .sp3dhelp-close {
-  min-width: 44px;
-  min-height: 44px;
-  top: 0;
-  right: 0;
-}
-/* 画質・キック調整のボタンは見た目 36px のまま、当たりだけ 44px に広げる */
-.sp3dpitch.touch .sp3dqbtn {
-  position: relative;
-  min-width: 44px;
-  min-height: 36px;
-  font-size: 12px;
-}
-.sp3dpitch.touch .sp3dqbtn::after {
-  content: "";
-  position: absolute;
-  inset: -4px 0;
-}
-.sp3dpitch.touch .sp3dkick {
-  top: 64px;
-  gap: 8px;
-}
-/* つまみの当たりは 44px。帯の見た目は、ほかのボタンと同じ高さにそろえる */
-.sp3dpitch.touch .sp3dkick-hint,
-.sp3dpitch.touch .sp3dkick-bend {
-  min-height: 36px;
-  padding: 0 12px;
-}
-.sp3dpitch.touch .sp3dkick-bend input {
-  height: 44px;
-  margin: -4px 0;
-}
-/* 幅が足りないと「ボール追従」が 2 行に折れていた（帯は中央ぞろえで、画面の半分の幅で折り返す） */
-.sp3dpbtn.follow {
-  white-space: nowrap;
-}
-/* 全画面再生では、右上に題名の帯（.fptop）が重なるので、その下へ送る */
-.app.fullplay .sp3dquality {
-  top: 66px;
-}
-.app.fullplay .sp3dkick,
-.app.fullplay .sp3dpitch.touch .sp3dkick {
-  top: 118px;
 }
 
 .fmini.splock.on {
@@ -16948,62 +17171,6 @@ body:has(.mhead) .grouppick-item {
   transform: translate(-50%, 0);
 }
 
-/* Phase0: 種目別ズーム(boxatk/boxdef)。.mk系のライン/ボックスはPitch.tsx側で
-   ビューモードに応じたCSS切替クラスを持たない（pitchView==="half"のときだけ
-   .halfview を付与）ため、SetPieceBar側の状態marker(.spbar-presets.spview-*)を
-   :has()で.spapp越しに検知して直接ライン/ボックスの表示を切り替える
-   （Pitch.tsx/JSXは不可侵のためCSSのみで完結させる）。
-   boxatk(敵陣ボックス周辺)＝センターサークル/自陣ゴールエリアは可視範囲外なので隠す。
-   boxdef(自陣ボックス周辺)＝センターサークル/敵陣ゴールエリアは可視範囲外なので隠す。 */
-.spapp:has(.spbar-presets.spview-boxatk) .pitch .mk.center-line,
-.spapp:has(.spbar-presets.spview-boxatk) .pitch .mk.center-circle,
-.spapp:has(.spbar-presets.spview-boxatk) .pitch .mk.spot,
-.spapp:has(.spbar-presets.spview-boxatk) .pitch .mk.box-bot,
-.spapp:has(.spbar-presets.spview-boxatk) .pitch .mk.box-bot-s,
-.spapp:has(.spbar-presets.spview-boxdef) .pitch .mk.center-line,
-.spapp:has(.spbar-presets.spview-boxdef) .pitch .mk.center-circle,
-.spapp:has(.spbar-presets.spview-boxdef) .pitch .mk.spot,
-.spapp:has(.spbar-presets.spview-boxdef) .pitch .mk.box-top,
-.spapp:has(.spbar-presets.spview-boxdef) .pitch .mk.box-top-s,
-/* レビュー指摘(2回目・minor): 上の:has(.spbar-presets...)はSetPieceBarを描画しない選手
-   （isCoach===falseでnull）には効かない。Pitch.tsx側が役割に関係なく必ず付けるクラス
-   (.pitch.pitch-box-atk/-def。PA拡大(paatk/padef)でも同じ側を共用する)も条件に加える */
-.pitch.pitch-box-atk .mk.center-line,
-.pitch.pitch-box-atk .mk.center-circle,
-.pitch.pitch-box-atk .mk.spot,
-.pitch.pitch-box-atk .mk.box-bot,
-.pitch.pitch-box-atk .mk.box-bot-s,
-.pitch.pitch-box-def .mk.center-line,
-.pitch.pitch-box-def .mk.center-circle,
-.pitch.pitch-box-def .mk.spot,
-.pitch.pitch-box-def .mk.box-top,
-.pitch.pitch-box-def .mk.box-top-s {
-  display: none;
-}
-
-/* Phase0続き: .mk.box-top/box-bot(PA)・box-top-s/box-bot-s(GA)のheight%は
-   フルピッチ(データy 0-100)基準の固定値(14%/6%)のまま。boxビューは可視範囲がy42相当
-   だけを全高へ拡大表示するため、同じ%のままだと矩形が実寸より小さく見えて拡大率に
-   追従しない。可視幅42基準に換算(×100/42)し、拡大後も正しい比率で表示する。
-   （半分だけ表示のPA-s/GA-sも同様。戦術ボードのhalfビューは対象外＝スコープを.spappに
-   限定し、Pitch.tsx側の.mk定義自体は変更しない） */
-.spapp:has(.spbar-presets.spview-box) .pitch .mk.box-top,
-.spapp:has(.spbar-presets.spview-box) .pitch .mk.box-bot,
-.pitch.pitch-box-atk .mk.box-top,
-.pitch.pitch-box-atk .mk.box-bot,
-.pitch.pitch-box-def .mk.box-top,
-.pitch.pitch-box-def .mk.box-bot {
-  height: 33.3333%;
-}
-.spapp:has(.spbar-presets.spview-box) .pitch .mk.box-top-s,
-.spapp:has(.spbar-presets.spview-box) .pitch .mk.box-bot-s,
-.pitch.pitch-box-atk .mk.box-top-s,
-.pitch.pitch-box-atk .mk.box-bot-s,
-.pitch.pitch-box-def .mk.box-top-s,
-.pitch.pitch-box-def .mk.box-bot-s {
-  height: 14.2857%;
-}
-
 /* ============================================================
    名簿の刷新と選手の個人ページ（player-hub。specs/player-hub.md §5）
    名簿（.ros*）・個人ページ（.phub*）・選手のプロフィール画面（.profapp）・グラフ（.tchart）の塊。
@@ -20304,65 +20471,83 @@ textarea.st-input.mt-msg {
   .app.spapp {
     max-width: none;
   }
-  .spapp:not(.fullplay) .scroll {
-    display: flex;
-    gap: 22px;
-    padding: 14px var(--sp-4) 0;
+  /* setpiece-touch §7: 左にピッチと流れの帯、右（360px）に段の切り替えと操作。
+     保存・共有を開いている間は、右の列にそのパネル（.bpanel）を出す */
+  .spapp:not(.fullplay) .spbody {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 360px;
+    grid-template-areas: "stage tabs" "stage panel" "strip panel";
+    column-gap: 20px;
     overflow: hidden;
-    max-width: min(1520px, 100%);
-    margin: 0 auto;
-    width: 100%;
+    padding: 14px var(--sp-4) 16px;
+    background: none;
   }
-  .spapp:not(.fullplay) .pitchwrap {
-    flex: 1.5;
-    min-width: 0;
+  .spapp .spstages {
+    padding: 0 0 12px;
+  }
+  .spapp:not(.fullplay) .spstage {
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
+  .spapp .spstrip {
+    height: 60px;
+    border: 1px solid var(--outline);
+    border-top: 0;
+    border-radius: 0 0 var(--r-lg) var(--r-lg);
+    background: var(--surface-lowest);
+  }
+  .spapp .sppanel {
+    align-self: start;
+    max-height: 100%;
+    box-sizing: border-box;
+    overflow-y: auto;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--outline);
+    border-radius: var(--r-lg);
+    background: var(--surface-lowest);
+  }
+  .spapp .splegend {
+    grid-template-columns: 1fr;
+  }
+  .spapp .p-layout .sprow {
+    flex-wrap: wrap;
+  }
+  .spapp .spnext {
+    flex: 0 0 100%;
+    min-height: 40px;
+  }
+  .conshell:has(.spapp:not(.fullplay)) ~ .toast {
+    left: calc(50% + 104px - 190px);
+    bottom: 96px;
+  }
+  .spapp .spcams {
+    flex: none;
+    flex-wrap: wrap;
+    margin: 0;
     padding: 0;
   }
-  .spapp:not(.fullplay) .pitch {
-    height: calc(100dvh - 158px);
-    max-height: 880px;
-    width: auto;
-    aspect-ratio: 68 / 105;
-    max-width: 100%;
-    margin-left: auto;
-    margin-right: auto;
+  .spapp:not(.fullplay) .sp3dplay {
+    border: 1px solid var(--outline);
+    border-top: 0;
   }
-  /* 3Dビューアは見取り図(2D)と異なりカメラを回して見るため、縦長(68/105)よりワイドな
-     アスペクトの方が周囲まで見渡しやすい。直後に書いて.pitchの指定より後勝ちさせる。
-     .pitchのheight固定(height:calc(...))を引き継いだままaspect-ratioだけ変えると、
-     幅がmax-width:100%でクランプされた際に比率が無視されて縦に伸びてしまう
-     （高さが常に固定＝幅だけ縮む）ため、height:auto/width:100%にして幅基準で
-     アスペクトが効くようにし、max-heightで上限だけ残す。 */
-  .spapp:not(.fullplay) .sp3dpitch {
-    height: auto;
+  .spapp .spmore {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--outline);
+  }
+  .spapp .spmore .spwords {
     width: 100%;
-    max-height: calc(100dvh - 158px);
-    aspect-ratio: 16 / 10;
   }
-  /* Phase0: 種目別ズーム(boxatk/boxdef)は y可視範囲が42(=100の42%)のみの横長クロップ表示。
-     ピッチ縦横比(68/105)のうち高さ側だけ42%相当(105*0.42=44.1)に詰め、横長(≒1.54:1)にする。
-     SetPieceBar側の状態はDOM上は兄弟(.spbar-presets.spview-box)なので:has()で.spapp越しに検知する
-     （Pitch.tsx自体は不可侵のためJSXへclassNameを追加できない・CSSのみで完結させる）。
-     half(旧仕様の残存文書)は対象外＝従来どおり68/105のまま変えない。
-     上の.sp3dpitchと同じ理由（height固定のままだと幅クランプ時に縦伸びする）で、
-     height:auto/width:100%にして幅基準でアスペクトを効かせる（max-heightで上限だけ残す）。 */
-  .spapp:has(.spbar-presets.spview-box) .pitch,
-  /* レビュー指摘(2回目・minor): 上の:has(.spbar-presets...)はSetPieceBarを描画しない選手には
-     一切効かず、選手がゴール前/PA拡大の文書を開くとピッチの縦横比がフル(68/105)のまま
-     崩れて見えた。Pitch.tsx側が役割に関係なく必ず付けるクラス(.pitch-box-atk/-def)も
-     条件に加える（この一行追加のみ。他は元のまま） */
-  .spapp:not(.fullplay) .pitch.pitch-box-atk,
-  .spapp:not(.fullplay) .pitch.pitch-box-def {
-    height: auto;
-    width: 100%;
-    max-height: calc(100dvh - 158px);
-    aspect-ratio: 68 / 44.1;
+  .spapp .side .spstages,
+  .spapp .side .sppanel {
+    display: none;
   }
-  /* 共有リンクの割り込みバナー(.bimport 高さ52px)表示中はその分だけ縮める。
-     .boardapp:has(.bimport) .pitch/.boardside(8618付近)と同じ文法 */
-  .spapp:has(.bimport) .pitch,
-  .spapp:has(.bimport) .boardside {
-    height: calc(100dvh - 158px - 52px);
+  .spapp .spbody > .bpanel {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    min-height: 0;
+    overflow-y: auto;
   }
   .spapp header {
     background: var(--surface-lowest);
@@ -20395,24 +20580,6 @@ textarea.st-input.mt-msg {
     background: var(--accent-strong);
     border-color: var(--accent-strong);
   }
-  .spapp .fbar {
-    background: var(--surface-lowest);
-    padding: 8px 18px 10px;
-  }
-  /* 上段(種別/攻守)と下段(プリセット/操作)の2段構成のため、罫線(ヘアライン)は
-     最終行の下段だけに引く（.boardappの.fbar:has(+.fbarpen)と同じ考え方） */
-  .spapp .spbar-kind {
-    border-bottom: 0;
-  }
-  .spapp .spbar-presets {
-    border-bottom: 1px solid var(--outline);
-  }
-  /* 名簿変更・共有取込で空き枠が生じた場合の目印。既存の.disc.empty(点線ディスク)を
-     セットプレー中だけ薄くして「要確認の空き枠」だと分かるようにする */
-  .spapp .disc.empty.spempty {
-    opacity: 0.55;
-  }
-
   /* =========================================================
      チーム運営 コンソール化（PCのみ・サッカーノートPC実装踏襲）
      ========================================================= */
@@ -25425,20 +25592,6 @@ textarea.st-input.mt-msg {
   .cl-card.paid {
     border-color: var(--outline);
   }
-  /* Phase D-1(C2-major): セットプレー3Dビュー(PCでも使用)の選択色・主要ボタン・
-     ヘルプ見出しは基底が青(--accent)へ変更されたためPC既存のライム値へ戻す
-     （他の3D関連セレクタは既にPC側で同値の上書きがあり対象外） */
-  .sp3dqbtn.on {
-    background: var(--lime);
-    color: #0a0e0c;
-  }
-  .sp3dpbtn.main {
-    background: var(--lime);
-    color: #0a0e0c;
-  }
-  .sp3dhelp-h {
-    color: var(--lime);
-  }
   /* Phase D-1(C1-major §8-4 #20): 空状態の左揃え化(.chubapp/.libapp/.clapp .empty-msg)は
      PCの.libapp/.clapp(ライブラリ・コーチラボ)にも波及するため、PC既存の中央揃えに戻す */
   .chubapp .empty-msg,
@@ -25758,48 +25911,6 @@ textarea.st-input.mt-msg {
     border-radius: var(--r-md);
     margin-left: 10px;
     vertical-align: middle;
-  }
-  /* setpiece-redesign §5・§9: 操作列の4グループ見出しは、基底(スマホの2×2グリッド・
-     高さ44px)からPCの「1行に横並び・高さ32px」へ戻す。PCの操作部品は四角(--r-md)の
-     まま(基底と同じ)で、幅だけ内容に合わせて縮める */
-  .spapp .spgroups-head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 18px 4px;
-  }
-  .spapp .spgroup-head {
-    width: auto;
-    min-height: 32px;
-  }
-  .spapp .spmovebtn,
-  .spapp .spviewbtn {
-    min-height: 32px;
-  }
-  /* レビュー指摘(1回目・minor): グループの中身のチップ/fmini・位置を選ぶ帯の「やめる」の
-     44px化(基底)はスマホ向けのため、PCは他の操作部品と同じ32pxへ戻す */
-  .spapp .spgroup-body .chip,
-  .spapp .spgroup-body .fmini,
-  .spapp .spplacingbar .fmini {
-    min-height: 32px;
-  }
-  /* レビュー指摘(1回目・minor): .spmove3/.spview3の999px化(基底)はスマホ向けの
-     ピル統一のため。PCは§9「PCの操作部品は四角(--r-md)」どおり四角へ戻す */
-  .spapp .spmove3,
-  .spapp .spview3 {
-    border-radius: var(--r-md);
-  }
-  /* レビュー指摘(2回目・major): アニメ編集中もピッチを縮めない対策
-     (.app.anim:not(.fullplay) .pitch{height:...!important}。上のPCブロック内、
-     このセクションより前から存在するため触らない)が、ゴール前/PA拡大(.pitch-box-atk/
-     -def。上のspview-box用アスペクト比指定)のheight:autoを!importantで押しのけ、
-     アニメ編集中だけ縦横比(68/44.1)が効かずピッチが縦に伸びて枠が画面下へはみ出していた。
-     ここは「アニメ中のPCだけの調整」なのでこのセクションに書く。より高い詳細度＋
-     !importantで両方の値を上書きし直す */
-  .spapp.anim:not(.fullplay) .pitch.pitch-box-atk,
-  .spapp.anim:not(.fullplay) .pitch.pitch-box-def {
-    height: auto !important;
-    max-height: calc(100dvh - 158px) !important;
   }
   /* カレンダーの絞り込みと色の作り直し（案A §3-3・calendar-plan-a §11-1）: .calを
      .calside(絞り込み常設)+.calmain(従来の本体)の2列にする。月送り・月/リスト切替・

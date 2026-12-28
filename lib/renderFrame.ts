@@ -27,17 +27,9 @@ export interface FrameOpts {
  * 用途別のキャンバスサイズを算出する。
  * width（キャンバス幅）を指定すると、ピッチ表示モードに応じた縦横比から
  * ヘッダー込みの高さを返す（full ≒ 480:640 / half ≒ 480:340 相当の比率）。
- * boxatk/boxdef は y可視範囲が42（=100の42%）と半分以下のため、横長（画面のPNG/GIF書き出しも
- * 同じ構図になるよう）に ≒ 480:300 相当の比率にする（PC表示側の横長クロップ演出と揃える）。
- * paatk/padef（PA拡大。setpiece-redesign §6）は書き出しでは横の切り出しをせず、
- * boxatk/boxdefと同じ構図として扱う。
  */
 export function frameSize(view: PitchViewMode | undefined, width: number): { w: number; h: number } {
-  const v = view === "paatk" ? "boxatk" : view === "padef" ? "boxdef" : view;
-  const ratio =
-    v === "half" ? 340 / 480 :
-    v === "boxatk" || v === "boxdef" ? 300 / 480 :
-    640 / 480;
+  const ratio = view === "half" ? 340 / 480 : 640 / 480;
   return { w: width, h: Math.round(HEADER_H + width * ratio) };
 }
 
@@ -51,9 +43,6 @@ export function renderFrame(
   const { w, h } = opts;
   const showPaths = opts.showPaths !== false;
   const view = state.pitchView;
-  // PA拡大(paatk/padef)は書き出しでは横の切り出しをせず、boxatk/boxdefと同じ構図で描く
-  // （setpiece-redesign §6）。y変換(mapY)はboxatk/boxdefと同式のためviewのまま使ってよい
-  const boxView = view === "paatk" ? "boxatk" : view === "padef" ? "boxdef" : view;
 
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#0a0e0c";
@@ -121,27 +110,6 @@ export function renderFrame(
     ctx.beginPath();
     ctx.arc(px + pw / 2, py + ph - 4, pw * 0.16, Math.PI, Math.PI * 2);
     ctx.stroke();
-  } else if (boxView === "boxatk") {
-    // 敵陣ボックス周辺クロップ：開いた3辺＋ゴールエリア（下端はクロップ線＝ピッチの実在ラインでは
-    // ないため、half表示のハーフウェイライン/センターサークルに相当する装飾は描かない）
-    ctx.beginPath();
-    ctx.moveTo(px + 4, py + ph - 4);
-    ctx.lineTo(px + 4, py + 4);
-    ctx.lineTo(px + pw - 4, py + 4);
-    ctx.lineTo(px + pw - 4, py + ph - 4);
-    ctx.stroke();
-    ctx.strokeRect(px + (pw - boxW) / 2, py + 4, boxW, boxH);
-    ctx.strokeRect(px + (pw - gboxW) / 2, py + 4, gboxW, gboxH);
-  } else if (boxView === "boxdef") {
-    // 自陣ボックス周辺クロップ：開いた3辺（上端がクロップ線）＋ゴールエリア
-    ctx.beginPath();
-    ctx.moveTo(px + 4, py + 4);
-    ctx.lineTo(px + 4, py + ph - 4);
-    ctx.lineTo(px + pw - 4, py + ph - 4);
-    ctx.lineTo(px + pw - 4, py + 4);
-    ctx.stroke();
-    ctx.strokeRect(px + (pw - boxW) / 2, py + ph - 4 - boxH, boxW, boxH);
-    ctx.strokeRect(px + (pw - gboxW) / 2, py + ph - 4 - gboxH, gboxW, gboxH);
   } else {
     ctx.strokeRect(px + 4, py + 4, pw - 8, ph - 8);
     ctx.beginPath();
@@ -187,14 +155,9 @@ export function renderFrame(
       ctx.strokeStyle = "rgba(255,255,255,0.25)";
       ctx.lineWidth = Math.max(0.8, S(1.4));
       ctx.setLineDash([S(6), S(5)]);
-      // half/boxatk/boxdef表示では可視範囲外にかかる境界線は画面（GuideLayer）に出ないため描かない
+      // half表示では可視範囲外にかかる境界線は画面（GuideLayer）に出ないため描かない
       [100 / 3, 200 / 3]
-        .filter((y) => {
-          if (view === "half") return y > 50;
-          if (boxView === "boxatk") return y > 58;
-          if (boxView === "boxdef") return y < 42;
-          return true;
-        })
+        .filter((y) => view !== "half" || y > 50)
         .forEach((y) => {
           ctx.beginPath();
           ctx.moveTo(px, mapY(y));
@@ -212,23 +175,14 @@ export function renderFrame(
       ctx.font = `700 ${Math.max(9, S(13))}px sans-serif`;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      // 各見出しは、現在のビューで可視の範囲にあるものだけ描く
-      // （boxatk/boxdefはボックス周辺のみのクロップのため、該当するサード1つ以外は画面に出ない）
-      if (boxView !== "boxatk" && boxView !== "boxdef") {
-        ctx.fillText("アタッキングサード", px + S(14), mapY((200 / 3 + 100) / 2));
-        ctx.fillText("ミドルサード", px + S(14), mapY((100 / 3 + 200 / 3) / 2));
-      } else if (boxView === "boxatk") {
-        ctx.fillText("アタッキングサード", px + S(14), mapY((200 / 3 + 100) / 2));
-      }
-      // half/boxatk表示では自陣側の「ディフェンディングサード」は画面に出ないため描かない
-      if (view !== "half" && boxView !== "boxatk") {
+      ctx.fillText("アタッキングサード", px + S(14), mapY((200 / 3 + 100) / 2));
+      ctx.fillText("ミドルサード", px + S(14), mapY((100 / 3 + 200 / 3) / 2));
+      // half表示では自陣側の「ディフェンディングサード」は画面に出ないため描かない
+      if (view !== "half") {
         ctx.fillText("ディフェンディングサード", px + S(14), mapY((0 + 100 / 3) / 2));
       }
       ctx.textAlign = "center";
-      // 「バイタルエリア」（y81）はboxdef（y0-42）では画面に出ないため描かない
-      if (boxView !== "boxdef") {
-        ctx.fillText("バイタルエリア", mapX(50), mapY(81));
-      }
+      ctx.fillText("バイタルエリア", mapX(50), mapY(81));
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
     }
@@ -285,158 +239,15 @@ export function renderFrame(
   /* ---- 現在の場面 ---- */
   const cur = stepAtTime(state.moves, t, state.stepCount);
 
-  /* ---- ペンの描き込み（現在の場面 or 全場面共通のもの） ---- */
-  (state.drawings ?? []).forEach((d) => {
-    if (d.path.length < 2) return;
-    if (d.step != null && d.step !== cur) return;
-    const lw = ((d.width ?? 0.9) / 100) * pw * 0.85 + S(2);
-    ctx.beginPath();
-    ctx.moveTo(mapX(d.path[0].x), mapY(d.path[0].y));
-    for (let i = 1; i < d.path.length; i++) {
-      ctx.lineTo(mapX(d.path[i].x), mapY(d.path[i].y));
-    }
-    ctx.strokeStyle = d.color ?? "#ffe27a";
-    ctx.globalAlpha = 0.92;
-    ctx.lineWidth = lw;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.setLineDash(d.dash ? [lw * 2.4, lw * 1.8] : []);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-  });
-
-  /* ---- 図形オブジェクト（現在の場面 or 全場面共通のもの） ---- */
-  (state.shapes ?? []).forEach((sh) => {
-    if (sh.step != null && sh.step !== cur) return;
-    const col = sh.color ?? "#ffe27a";
-    if (sh.kind === "zoneEllipse" || sh.kind === "zoneRect") {
-      const cx = mapX(sh.x);
-      const cy = mapY(sh.y);
-      const rw = (sh.w / 100) * pw;
-      const rh = (sh.h / ySpan(view)) * ph;
-      ctx.beginPath();
-      if (sh.kind === "zoneEllipse") {
-        ctx.ellipse(cx, cy, rw / 2, rh / 2, 0, 0, Math.PI * 2);
-      } else {
-        roundRectPath(ctx, cx - rw / 2, cy - rh / 2, rw, rh, S(6));
-      }
-      ctx.fillStyle = col;
-      ctx.globalAlpha = 0.22;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = ((sh.width ?? 0.5) / 100) * pw * 0.85 + S(2);
-      ctx.strokeStyle = col;
-      ctx.stroke();
-    } else if (sh.kind === "arrow") {
-      const p0x = mapX(sh.p0.x);
-      const p0y = mapY(sh.p0.y);
-      const p1x = mapX(sh.p1.x);
-      const p1y = mapY(sh.p1.y);
-      const cxp = mapX(sh.c.x);
-      const cyp = mapY(sh.c.y);
-      const Lh = S(16);
-      const Wd = S(9);
-      // 軸線は矢頭の根元で切り詰める（見た目の先端・矢頭の向きは不変。ShapesLayer と同じ trim/Lh 比率）
-      const trimmed = trimQuadEnd(
-        { x: p0x, y: p0y },
-        { x: cxp, y: cyp },
-        { x: p1x, y: p1y },
-        Lh * (2.1 / 2.6)
-      );
-      ctx.beginPath();
-      ctx.moveTo(p0x, p0y);
-      ctx.quadraticCurveTo(trimmed.c.x, trimmed.c.y, trimmed.end.x, trimmed.end.y);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = ((sh.width ?? 1.1) / 100) * pw * 0.85 + S(2);
-      ctx.lineCap = "round";
-      ctx.setLineDash(sh.dash ? [S(8), S(6)] : []);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      const ang = Math.atan2(p1y - cyp, p1x - cxp);
-      ctx.beginPath();
-      ctx.moveTo(p1x, p1y);
-      ctx.lineTo(p1x - Lh * Math.cos(ang) + Wd * Math.sin(ang), p1y - Lh * Math.sin(ang) - Wd * Math.cos(ang));
-      ctx.lineTo(p1x - Lh * Math.cos(ang) - Wd * Math.sin(ang), p1y - Lh * Math.sin(ang) + Wd * Math.cos(ang));
-      ctx.closePath();
-      ctx.fillStyle = col;
-      ctx.fill();
-    } else if (sh.kind === "text") {
-      const cx = mapX(sh.x);
-      const cy = mapY(sh.y);
-      const fontPx = Math.max(8, S(sh.size === "s" ? 13 : sh.size === "l" ? 19 : 15));
-      ctx.font = `700 ${fontPx}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const padX = S(12);
-      const padY = S(8);
-      const tw = ctx.measureText(sh.text).width;
-      const bw = tw + padX * 2;
-      const bh = fontPx + padY * 2;
-      roundRectPath(ctx, cx - bw / 2, cy - bh / 2, bw, bh, S(8));
-      ctx.fillStyle = "rgba(10,14,12,0.55)";
-      ctx.fill();
-      ctx.lineWidth = Math.max(1, S(1.5));
-      ctx.strokeStyle = col;
-      ctx.stroke();
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(sh.text, cx, cy + 1);
-      ctx.textBaseline = "alphabetic";
-      ctx.textAlign = "left";
-    } else if (sh.kind === "link") {
-      const pts = sh.actors.map((a) => actorPos(a, t, state.moves, state.slots, state.ball, state.opponents, state.holder));
-      if (pts.length >= 2) {
-        ctx.beginPath();
-        pts.forEach((p, i) => {
-          const qx = mapX(p.x);
-          const qy = mapY(p.y);
-          if (i === 0) ctx.moveTo(qx, qy);
-          else ctx.lineTo(qx, qy);
-        });
-        ctx.strokeStyle = col;
-        ctx.lineWidth = ((sh.width ?? 1.0) / 100) * pw * 0.85 + S(2);
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.stroke();
-      }
-    } else if (sh.kind === "hull") {
-      const basePts = sh.actors.map((a) => actorPos(a, t, state.moves, state.slots, state.ball, state.opponents, state.holder));
-      const hull = convexHull(basePts);
-      if (hull.length >= 3) {
-        ctx.beginPath();
-        hull.forEach((p, i) => {
-          const qx = mapX(p.x);
-          const qy = mapY(p.y);
-          if (i === 0) ctx.moveTo(qx, qy);
-          else ctx.lineTo(qx, qy);
-        });
-        ctx.closePath();
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.14;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = Math.max(1, S(2));
-        ctx.strokeStyle = col;
-        ctx.stroke();
-        if (sh.showCount !== false) {
-          const cxp = hull.reduce((s, p) => s + p.x, 0) / hull.length;
-          const cyp = hull.reduce((s, p) => s + p.y, 0) / hull.length;
-          const cx = mapX(cxp);
-          const cy = mapY(cyp);
-          ctx.beginPath();
-          ctx.arc(cx, cy, Math.max(6, S(15)), 0, Math.PI * 2);
-          ctx.fillStyle = col;
-          ctx.fill();
-          ctx.fillStyle = "#0a0e0c";
-          ctx.font = `800 ${Math.max(8, S(13))}px sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(`${sh.actors.length}人`, cx, cy + 1);
-          ctx.textBaseline = "alphabetic";
-          ctx.textAlign = "left";
-        }
-      }
-    }
+  /* ---- ペンの描き込みと図形（現在の場面 or 全場面共通のもの） ---- */
+  drawMarks(ctx, state, (step) => step == null || step === cur, {
+    x: mapX,
+    y: mapY,
+    w: (v) => (v / 100) * pw,
+    h: (v) => (v / ySpan(view)) * ph,
+    line: (v) => (v / 100) * pw * 0.85 + S(2),
+    s: S,
+    at: (a) => actorPos(a, t, state.moves, state.slots, state.ball, state.opponents, state.holder),
   });
 
   /* ---- ルート矢印（現在の場面のみ） ---- */
@@ -528,6 +339,176 @@ export function renderFrame(
     const actor = `opp${i}` as Actor;
     const p = actorPos(actor, t, state.moves, state.slots, state.ball, state.opponents, state.holder);
     drawActorToken(ctx, mapX, mapY, actor, p, state, scale);
+  });
+}
+
+/** 盤面の % と、書き出す絵の px の対応 */
+export interface MarkMap {
+  x: (v: number) => number;
+  y: (v: number) => number;
+  /** 幅・高さ */
+  w: (v: number) => number;
+  h: (v: number) => number;
+  /** ペン・図形の線の太さ */
+  line: (width: number) => number;
+  /** 矢じり・文字の札の大きさの倍率 */
+  s: (v: number) => number;
+  /** 選手につながる図形の、その人の場所（盤面の %） */
+  at: (a: Actor) => Point;
+}
+
+/** ペンの線と図形。shown に通った場面の物だけ */
+export function drawMarks(ctx: CanvasRenderingContext2D, state: Pick<BoardState, "drawings" | "shapes">, shown: (step: number | undefined) => boolean, m: MarkMap): void {
+  (state.drawings ?? []).forEach((d) => {
+    if (d.path.length < 2) return;
+    if (!shown(d.step)) return;
+    const lw = m.line(d.width ?? 0.9);
+    ctx.beginPath();
+    ctx.moveTo(m.x(d.path[0].x), m.y(d.path[0].y));
+    for (let i = 1; i < d.path.length; i++) {
+      ctx.lineTo(m.x(d.path[i].x), m.y(d.path[i].y));
+    }
+    ctx.strokeStyle = d.color ?? "#ffe27a";
+    ctx.globalAlpha = 0.92;
+    ctx.lineWidth = lw;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash(d.dash ? [lw * 2.4, lw * 1.8] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  });
+
+  (state.shapes ?? []).forEach((sh) => {
+    if (!shown(sh.step)) return;
+    const col = sh.color ?? "#ffe27a";
+    if (sh.kind === "zoneEllipse" || sh.kind === "zoneRect") {
+      const cx = m.x(sh.x);
+      const cy = m.y(sh.y);
+      const rw = m.w(sh.w);
+      const rh = m.h(sh.h);
+      ctx.beginPath();
+      if (sh.kind === "zoneEllipse") {
+        ctx.ellipse(cx, cy, rw / 2, rh / 2, 0, 0, Math.PI * 2);
+      } else {
+        roundRectPath(ctx, cx - rw / 2, cy - rh / 2, rw, rh, m.s(6));
+      }
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.22;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = m.line(sh.width ?? 0.5);
+      ctx.strokeStyle = col;
+      ctx.stroke();
+    } else if (sh.kind === "arrow") {
+      const p0x = m.x(sh.p0.x);
+      const p0y = m.y(sh.p0.y);
+      const p1x = m.x(sh.p1.x);
+      const p1y = m.y(sh.p1.y);
+      const cxp = m.x(sh.c.x);
+      const cyp = m.y(sh.c.y);
+      const Lh = m.s(16);
+      const Wd = m.s(9);
+      // 軸線は矢頭の根元で切り詰める（見た目の先端・矢頭の向きは不変。ShapesLayer と同じ trim/Lh 比率）
+      const trimmed = trimQuadEnd(
+        { x: p0x, y: p0y },
+        { x: cxp, y: cyp },
+        { x: p1x, y: p1y },
+        Lh * (2.1 / 2.6)
+      );
+      ctx.beginPath();
+      ctx.moveTo(p0x, p0y);
+      ctx.quadraticCurveTo(trimmed.c.x, trimmed.c.y, trimmed.end.x, trimmed.end.y);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = m.line(sh.width ?? 1.1);
+      ctx.lineCap = "round";
+      ctx.setLineDash(sh.dash ? [m.s(8), m.s(6)] : []);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const ang = Math.atan2(p1y - cyp, p1x - cxp);
+      ctx.beginPath();
+      ctx.moveTo(p1x, p1y);
+      ctx.lineTo(p1x - Lh * Math.cos(ang) + Wd * Math.sin(ang), p1y - Lh * Math.sin(ang) - Wd * Math.cos(ang));
+      ctx.lineTo(p1x - Lh * Math.cos(ang) - Wd * Math.sin(ang), p1y - Lh * Math.sin(ang) + Wd * Math.cos(ang));
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.fill();
+    } else if (sh.kind === "text") {
+      const cx = m.x(sh.x);
+      const cy = m.y(sh.y);
+      const fontPx = Math.max(8, m.s(sh.size === "s" ? 13 : sh.size === "l" ? 19 : 15));
+      ctx.font = `700 ${fontPx}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const padX = m.s(12);
+      const padY = m.s(8);
+      const tw = ctx.measureText(sh.text).width;
+      const bw = tw + padX * 2;
+      const bh = fontPx + padY * 2;
+      roundRectPath(ctx, cx - bw / 2, cy - bh / 2, bw, bh, m.s(8));
+      ctx.fillStyle = "rgba(10,14,12,0.55)";
+      ctx.fill();
+      ctx.lineWidth = Math.max(1, m.s(1.5));
+      ctx.strokeStyle = col;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(sh.text, cx, cy + 1);
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "left";
+    } else if (sh.kind === "link") {
+      const pts = sh.actors.map(m.at);
+      if (pts.length >= 2) {
+        ctx.beginPath();
+        pts.forEach((p, i) => {
+          const qx = m.x(p.x);
+          const qy = m.y(p.y);
+          if (i === 0) ctx.moveTo(qx, qy);
+          else ctx.lineTo(qx, qy);
+        });
+        ctx.strokeStyle = col;
+        ctx.lineWidth = m.line(sh.width ?? 1.0);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.stroke();
+      }
+    } else if (sh.kind === "hull") {
+      const basePts = sh.actors.map(m.at);
+      const hull = convexHull(basePts);
+      if (hull.length >= 3) {
+        ctx.beginPath();
+        hull.forEach((p, i) => {
+          const qx = m.x(p.x);
+          const qy = m.y(p.y);
+          if (i === 0) ctx.moveTo(qx, qy);
+          else ctx.lineTo(qx, qy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.14;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = Math.max(1, m.s(2));
+        ctx.strokeStyle = col;
+        ctx.stroke();
+        if (sh.showCount !== false) {
+          const cxp = hull.reduce((s, p) => s + p.x, 0) / hull.length;
+          const cyp = hull.reduce((s, p) => s + p.y, 0) / hull.length;
+          const cx = m.x(cxp);
+          const cy = m.y(cyp);
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(6, m.s(15)), 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+          ctx.fillStyle = "#0a0e0c";
+          ctx.font = `800 ${Math.max(8, m.s(13))}px sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(`${sh.actors.length}人`, cx, cy + 1);
+          ctx.textBaseline = "alphabetic";
+          ctx.textAlign = "left";
+        }
+      }
+    }
   });
 }
 

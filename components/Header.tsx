@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { MobileHeader, MobileHeaderAction, MobileHeaderMore } from "./MobileHeader";
 import {
+  IconChat,
+  IconExpand,
   IconFilm,
   IconFolder,
   IconGhost,
@@ -38,10 +40,15 @@ function usePc(): boolean {
 
 export default function Header({
   onStartPlacing,
+  onWords,
+  onFullPlay,
 }: {
   /** セットプレーデザイン画面でのみSetPieceBoardから渡される。現在の種別がFK/スローインの
    * ときは「新規作成」も位置を選ぶモードへ入る（setpiece-redesign §3-1・§7） */
   onStartPlacing?: (req: PlacingRequest) => void;
+  /** セットプレーデザインの「…」に出す操作（setpiece-touch §3-5） */
+  onWords?: () => void;
+  onFullPlay?: () => void;
 } = {}) {
   const board = useBoard();
   const name = board.state.teamName;
@@ -60,8 +67,7 @@ export default function Header({
 
   // セットプレーデザインの画面だけ「新規作成」を右上へ出す（戦術ボードの「新規」は
   // 操作列のまま変えない＝setpiece-redesign §7）。いまの種別・攻守・人数を引き継いで
-  // 新しい文書を作る（保存中のIDは外す）。ロジックはSetPieceBar側の内部stateに依存させず
-  // BoardProviderのAPI(board.state.setPiece/newSetPiece)だけを見る
+  // 新しい文書を作る（保存中のIDは外す）
   const handleNewSetPiece = () => {
     const meta = board.state.setPiece;
     const kind = toLayoutKind(meta?.kind) ?? "ck";
@@ -72,9 +78,7 @@ export default function Header({
       (board.state.drawings?.length ?? 0) > 0 ||
       (board.state.shapes?.length ?? 0) > 0 ||
       board.currentSetPieceId != null ||
-      // レビュー指摘(2回目・major): SetPieceBar.isDirty()と同じ判定に揃える。トークンを
-      // ドラッグしただけの手入れはmoves/drawings/shapesに現れないため、これが無いと
-      // 右上「新規作成」だけ無警告で配置が作り直されてしまっていた
+      // 選手を動かしただけの手入れは、上の 3 つに現れない
       board.isSetPieceLayoutEdited();
     if (dirty && !window.confirm("配置を作り直します。いまの配置と動きは消えます。よろしいですか？")) return;
     // FK/スローインは位置を選ぶモードに入る（setpiece-redesign §3-1・§7）
@@ -139,10 +143,12 @@ export default function Header({
                         { label: "残像", icon: <IconGhost />, onClick: tools.toggleGhost, checked: !!board.showGhost },
                       ]
                     : []),
-                  ...(isSp || !isAnim
+                  ...(!isSp && !isAnim
                     ? [{ label: "戦術アニメ", icon: <IconFilm />, onClick: board.openStudio }]
                     : []),
                   { label: "ライブラリ", icon: <IconFolder />, onClick: () => board.setScreen("library") },
+                  ...(onWords ? [{ label: "文章で作る", icon: <IconChat />, onClick: onWords }] : []),
+                  ...(onFullPlay ? [{ label: "全画面で再生", icon: <IconExpand />, onClick: onFullPlay }] : []),
                 ]}
               />
             </>
@@ -184,14 +190,16 @@ export default function Header({
             <IconPlusSquare />
           </div>
         )}
-        <div className="icon" title="戦術アニメ" onClick={board.openStudio}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
-            <path d="m6.2 5.3 3.1 3.9" />
-            <path d="m12.4 3.4 3.1 4" />
-            <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-          </svg>
-        </div>
+        {!isSp && (
+          <div className="icon" title="戦術アニメ" onClick={board.openStudio}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+              <path d="m6.2 5.3 3.1 3.9" />
+              <path d="m12.4 3.4 3.1 4" />
+              <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            </svg>
+          </div>
+        )}
         <div
           className="icon"
           title="ライブラリ"

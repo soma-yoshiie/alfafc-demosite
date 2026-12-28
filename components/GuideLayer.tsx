@@ -5,6 +5,7 @@
 // ラベル文字はSVGだと縦横比で歪むため全てHTML divで描く。
 
 import { yToTop } from "@/lib/pitchView";
+import type { PitchViewMode } from "@/lib/types";
 import { useBoard } from "./BoardProvider";
 
 const LANE_X = [20, 40, 60, 80];
@@ -15,11 +16,13 @@ const THIRDS: { y0: number; y1: number; label: string }[] = [
   { y0: THIRD * 2, y1: 100, label: "アタッキングサード" },
 ];
 
-export default function GuideLayer() {
+export default function GuideLayer({ view: shown }: { view?: PitchViewMode } = {}) {
   const board = useBoard();
   const guides = board.state.guides ?? {};
-  const view = board.state.pitchView;
-  if (!guides.lanes && !guides.zones && !guides.legend) return null;
+  const view = shown ?? board.state.pitchView;
+  // 凡例は、戦術ボードの線の約束。セットプレーの線の見本は、「動き」の欄に出る
+  const legend = guides.legend && !board.state.setPiece;
+  if (!guides.lanes && !guides.zones && !legend) return null;
 
   // half表示（敵陣y50-100のみ表示）では自陣側にかかる境界線・帯は見えないため描かない
   const zoneBoundaries = [THIRD, THIRD * 2].filter((y) => view !== "half" || y > 50);
@@ -91,7 +94,7 @@ export default function GuideLayer() {
           </div>
         </>
       )}
-      {guides.legend && (
+      {legend && (
         <div className="legendbox">
           <div className="legendrow">
             <svg className="legendline" viewBox="0 0 24 6">

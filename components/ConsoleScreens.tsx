@@ -50,7 +50,7 @@ const PITCH_LABEL: Record<PitchType, string> = {
   blank: "ブランク",
 };
 
-/** セットプレーの種別/攻守バッジ表示用ラベル（SetPieceBar.tsx の KIND_LABEL と同じ内容） */
+/** セットプレーの種別/攻守バッジ表示用ラベル */
 const SP_KIND_LABEL: Record<SetPieceKind, string> = {
   ck: "CK",
   fk: "FK",

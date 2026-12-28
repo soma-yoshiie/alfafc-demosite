@@ -48,8 +48,7 @@ const SETTINGS_KEY = "soccer_tactics_settings_v1";
 const DRILLS_KEY = "soccer_tactics_drills_v1";
 const DRILL_WORK_KEY = "soccer_tactics_drill_work_v1";
 const SETPIECE_WORK_KEY = "soccer_tactics_setpiece_work_v1";
-/** セットプレー操作列（SetPieceBar）の4グループの開閉状態（setpiece-redesign §5） */
-const SPBAR_OPEN_KEY = "soccer_tactics_spbar_v1";
+// "soccer_tactics_spbar_v1"（前の操作列の開閉）は、もう読み書きしない。鍵の名前は使い回さない（初期化で消える）
 const TEAM_KEY = "soccer_tactics_team_v1";
 const VIEWER_KEY = "soccer_tactics_viewer_v1";
 const MESSAGES_KEY = "soccer_tactics_messages_v1";
@@ -629,31 +628,6 @@ export function saveSetPieceWork(
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(SETPIECE_WORK_KEY, JSON.stringify({ state, currentId, layoutBaseline }));
-  } catch {
-    /* 無視 */
-  }
-}
-
-/** セットプレー操作列の4グループ（種類/ボールの軌道/表示/描く・動かす）の開閉状態。
- * キーはグループid、値がtrue＝開。未保存・保存が壊れている場合は空オブジェクト
- * （呼び出し側で「初回は種類だけ開く」の既定値を補う） */
-export function loadSpBarOpen(): Record<string, boolean> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(SPBAR_OPEN_KEY);
-    if (!raw) return {};
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== "object") return {};
-    return data;
-  } catch {
-    return {};
-  }
-}
-
-export function saveSpBarOpen(open: Record<string, boolean>): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(SPBAR_OPEN_KEY, JSON.stringify(open));
   } catch {
     /* 無視 */
   }

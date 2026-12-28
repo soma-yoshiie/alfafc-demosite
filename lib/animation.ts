@@ -161,7 +161,8 @@ export function holderAt(
     .sort((a, b) => a.s - b.s);
   for (const { m, s } of ballMoves) {
     if (t < s) continue; // まだ発生していない move は無視
-    holder = t < s + m.dur ? null : m.to && m.to !== "goal" ? m.to : null;
+    // m.to は枠の番号 0（先頭の選手）もある
+    holder = t < s + m.dur ? null : m.to != null && m.to !== "goal" ? m.to : null;
   }
   return holder;
 }

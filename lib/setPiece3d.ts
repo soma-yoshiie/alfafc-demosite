@@ -484,19 +484,25 @@ export function findOppKeeper(opponents: readonly { x: number; y: number }[]): n
   return best;
 }
 
-/** overhead: 画面の中で選手を収める範囲（-1〜1）。下は再生バー、右上は画質のボタンのぶん空ける */
-const OVERHEAD_SAFE = { bottom: -0.68, top: 0.84, side: 0.9 };
+/** overhead: 画面の中で選手を収める範囲（-1〜1）。上は、右上の画質のボタンのぶん空ける */
+const OVERHEAD_SAFE = { bottom: -0.88, top: 0.8, side: 0.92 };
 const OVERHEAD_MIN_DIST_M = 22;
 
 /**
- * 俯瞰：2D の盤面と同じ向き（画面の上 = 敵陣、画面の右 = 盤面の右）で、いる人とボール
- * （セットプレーなら狙うゴールも）が収まる所まで寄る。人がピッチ全体にいれば、全体が入る。
+ * 俯瞰：2D の盤面と同じ向き（画面の上 = 敵陣、画面の右 = 盤面の右）で、いる人とボールが収まる所まで寄る。
+ * セットプレーは、狙うゴール・ボール・ゴールの側に続いている人・動きの通り道が入ればよい（9m より離れて
+ * 後ろに残っている人や、自分のキーパーまで入れると、みんなが点になる）。
  */
 function overheadPose(state: BoardState, dims: PitchDims, aspect: number): CameraPose {
   const fov = CAMERA_PRESET_FOV.overhead;
-  const pts = collectTokenWorldPoints(state, dims);
+  let pts = collectTokenWorldPoints(state, dims);
   if (state.setPiece) {
     const goalZ = boardYToWorldZ(state.setPiece.side === "defense" ? 0 : 100, dims);
+    const deep = (p: WorldPoint2) => Math.abs(goalZ - p.z);
+    let limit = Math.max(dims.paDepthM, deep(pts[0]));
+    for (const z of pts.map(deep).sort((a, b) => a - b)) if (z <= limit + 9) limit = Math.max(limit, z);
+    pts = pts.filter((p) => deep(p) <= limit);
+    for (const m of state.moves) for (const p of m.path) pts.push(boardToWorld(p, dims));
     for (const s of [-1, 1]) pts.push({ x: (s * dims.goalWidthM) / 2, z: goalZ + Math.sign(goalZ) * dims.goalNetDepthM });
   }
   const xs = pts.map((p) => p.x);

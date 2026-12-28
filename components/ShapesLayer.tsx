@@ -21,7 +21,7 @@ import type {
 } from "@/lib/types";
 import { actorPos } from "@/lib/animation";
 import { convexHull, trimQuadEnd } from "@/lib/geometry";
-import { paZoomStrokeScale, ySpan, yToTop } from "@/lib/pitchView";
+import { ySpan, yToTop } from "@/lib/pitchView";
 import { useBoard } from "./BoardProvider";
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -62,14 +62,11 @@ interface DragState {
   orig: Shape;
 }
 
-export default function ShapesLayer() {
+/** view＝入れ物が表す範囲（渡さなければ、盤面の表示範囲）、thin＝線の太さの倍率 */
+export default function ShapesLayer({ view: shown, thin = 1 }: { view?: PitchViewMode; thin?: number } = {}) {
   const board = useBoard();
-  const view = board.state.pitchView;
+  const view = shown ?? board.state.pitchView;
   const drag = useRef<DragState | null>(null);
-  // レビュー指摘(2回目・major): PA拡大中は.pitchzoomのCSS scaleで図形の線も1.39倍太くなる。
-  // 図形ごとに太さが違う(s.width等)ためCSS固定値上書きでは対応できず、ここで直接
-  // 逆倍率を掛けて戻す
-  const paScale = paZoomStrokeScale(view);
 
   // アニメ中の「描き込み」表示OFF：図形は描画しない
   const hideDrawings = board.mode === "anim" && !board.showDrawings;
@@ -248,7 +245,7 @@ export default function ShapesLayer() {
               points={pts}
               fill="none"
               stroke={col}
-              strokeWidth={(sel ? w + 0.6 : w) * paScale}
+              strokeWidth={(sel ? w + 0.6 : w) * thin}
               strokeLinecap="round"
               strokeLinejoin="round"
               style={{ pointerEvents: interactive ? "auto" : "none" }}
@@ -277,7 +274,7 @@ export default function ShapesLayer() {
               fill={col}
               fillOpacity={0.14}
               stroke={col}
-              strokeWidth={(sel ? 1.3 : 0.7) * paScale}
+              strokeWidth={(sel ? 1.3 : 0.7) * thin}
               style={{ pointerEvents: interactive ? "auto" : "none" }}
               onPointerDown={(e) => {
                 if (!interactive) return;
@@ -309,7 +306,7 @@ export default function ShapesLayer() {
                     fill={col}
                     fillOpacity={0.22}
                     stroke={col}
-                    strokeWidth={zw * paScale}
+                    strokeWidth={zw * thin}
                     opacity={0.85}
                     style={{ pointerEvents: interactive ? "auto" : "none" }}
                     {...dragProps(s.id, "move", s)}
@@ -324,7 +321,7 @@ export default function ShapesLayer() {
                     fill={col}
                     fillOpacity={0.22}
                     stroke={col}
-                    strokeWidth={zw * paScale}
+                    strokeWidth={zw * thin}
                     opacity={0.85}
                     style={{ pointerEvents: interactive ? "auto" : "none" }}
                     {...dragProps(s.id, "move", s)}
@@ -359,7 +356,7 @@ export default function ShapesLayer() {
                   )}`}
                   fill="none"
                   stroke={col}
-                  strokeWidth={(s.width ?? 1.1) * paScale}
+                  strokeWidth={(s.width ?? 1.1) * thin}
                   strokeDasharray={s.dash ? "2.4 1.6" : undefined}
                   strokeLinecap="round"
                   style={{ pointerEvents: interactive ? "auto" : "none" }}
