@@ -57,6 +57,17 @@ export function IconTarget(p: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** セレブレーション（両手を上げた人。セットプレーの 3D） */
+export function IconCheer(p: SVGProps<SVGSVGElement>) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="5" r="2.5" />
+      <path d="M4 4l5 7h6l5-7" />
+      <path d="M12 11v4l-3.5 6.5M12 15l3.5 6.5" />
+    </Svg>
+  );
+}
+
 /** 新規作成（プラス枠） */
 export function IconPlusSquare(p: SVGProps<SVGSVGElement>) {
   return (

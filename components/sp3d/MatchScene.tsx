@@ -149,8 +149,8 @@ function StadiumView({ asset: { data, failed }, plan, getTime, onReady }: { asse
   useEffect(() => {
     if (failed) onReady();
   }, [failed, onReady]);
-  // 観客：点が入ると、入れた側の人が立って跳ねる
-  const goal = useMemo(() => plan.ball.free.find((f) => f.net)?.net ?? null, [plan]);
+  // 観客：点が入ると、入れた側の人が立って跳ねる（セレブレーションを切ってあれば、座ったまま）
+  const goal = useMemo(() => (plan.celebration && plan.ball.free.find((f) => f.net)?.net) || null, [plan]);
   useFrame(() => {
     const t = getTime();
     stadium?.cheer(t, goal ? t - goal.hit : NO_GOAL, goal?.goal ?? 0);

@@ -6,7 +6,7 @@ import { useBoard } from "../BoardProvider";
 import PenControls from "../PenControls";
 import ShapesBar from "../ShapesBar";
 import Sp3dHelp from "./Sp3dHelp";
-import { IconBook, IconCurvedArrow, IconExpand, IconRotate, IconTarget, IconTrash } from "../icons";
+import { IconBook, IconCheer, IconCurvedArrow, IconExpand, IconRotate, IconTarget, IconTrash } from "../icons";
 import { CAMERA_PRESET_LABEL, CAMERA_PRESET_ORDER, type CameraPresetId } from "@/lib/setPiece3d";
 import { LAYOUT_KIND_ORDER, toLayoutKind, type LayoutKind, type PlacingRequest } from "@/lib/setPieceLayouts";
 import { sceneWho, whoName } from "@/lib/sp2d/labels";
@@ -229,6 +229,8 @@ export function ViewPanel({
   onPreset,
   follow,
   onFollow,
+  celebration,
+  onCelebration,
   helpOpen,
   onHelp,
   canEdit,
@@ -240,6 +242,9 @@ export function ViewPanel({
   onPreset: (id: CameraPresetId) => void;
   follow: boolean;
   onFollow: () => void;
+  /** 点が入ったあとのセレブレーション。null = 点が入らない盤面（切り替えを出さない） */
+  celebration: boolean | null;
+  onCelebration: () => void;
   helpOpen: boolean;
   onHelp: () => void;
   canEdit: boolean;
@@ -297,6 +302,12 @@ export function ViewPanel({
             >
               <IconCurvedArrow />
               <span>キック調整</span>
+            </button>
+          )}
+          {celebration !== null && (
+            <button type="button" className={`spicon wide spcheer${celebration ? " on" : ""}`} aria-pressed={celebration} onClick={onCelebration}>
+              <IconCheer />
+              <span>セレブレーション</span>
             </button>
           )}
           {!wide && (

@@ -11,7 +11,7 @@
 // 再生の時計は BoardProvider の共有の物（board.getTime() ほか）。3D は見る時刻（助走と、終わりの続き）だけを
 // 自前で持つ（useViewClock）。frameloop="demand" のままで、静止中は描かない。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { CameraControls, CameraControlsImpl, Html, Line } from "@react-three/drei";
@@ -412,7 +412,8 @@ function FallbackPlayers({
    ・再生中：盤面の時刻を 3D の時刻へ（timeline.ts。人が走る間は、盤面の時計をゆっくり進める）
    ・再生の前：助走のぶん -leadIn → 0（待たせる口 preRoll。時刻の表示は 0.0 のまま）
    ・止まっていて時計が 0：-leadIn（助走の前の立ち方）
-   ・終わり：時計が total で止まったら total → plan.end まで進めて止める
+   ・終わり：時計が total で止まったら total → plan.end まで進めて止める。
+     終わりの絵のままセレブレーションを入れたら、点が入った所から見せ直す
    ・始めから再生するとき、全員の姿勢がまだ出来ていなければ、出来るまで待ってから動かす（HOLD_S まで）
    ============================================================ */
 const HOLD_S = 1.6;
@@ -458,6 +459,9 @@ function useViewClock(
     let raf = 0;
     let last = performance.now();
     let tail = 0;
+    let drawn = latest.current.plan;
+    /** 見せ直す前に、作り直した姿勢がそろうのを待つ残り（秒） */
+    let hold = 0;
     const loop = (now: number) => {
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
@@ -478,11 +482,23 @@ function useViewClock(
         if (t <= 0) v = -p.leadIn;
         else if (t >= map.boardTotal - 1e-6) {
           ended = true;
-          tail = still ? p.end - p.total : Math.min(p.end - p.total, tail + dt * b.speed);
-          v = p.total + Math.max(0, tail);
+          if (p.celebration && !drawn.celebration && drawn.goalAt !== null) {
+            // 描いた走りが点のあとも続く盤面では、total より前に戻る
+            tail = p.goalAt! - p.total;
+            hold = HOLD_S;
+          }
+          // 新しい計画が選手まで届くのに 1〜2 コマかかるので、はじめの 0.15 秒は、そろっていても待つ
+          if (hold > 0 && (hold > HOLD_S - 0.15 || !readyRef.current)) hold -= dt;
+          else {
+            hold = 0;
+            tail = tail + dt * b.speed;
+          }
+          tail = still ? p.end - p.total : Math.min(p.end - p.total, tail);
+          v = p.total + tail;
         }
       }
-      if (!ended) tail = 0;
+      if (!ended) tail = hold = 0;
+      drawn = p;
       if (v !== view.current) {
         view.current = v;
         invalidateRef.current?.();
@@ -1348,6 +1364,10 @@ interface SetPiece3DProps {
   onReset: () => void;
   /** ボールを追う */
   follow: boolean;
+  /** 点が入ったあとのセレブレーションを見せる */
+  celebration: boolean;
+  /** 最後のシュートが入るか（セレブレーションの切り替えは、入る盤面にだけ出す） */
+  onGoal: (scored: boolean) => void;
   /** キック調整（ボタンは操作の欄。ここでは、ピッチを押した所へ蹴る） */
   kick: Kick;
   /** いま直している場面で蹴る人（押しても、その後ろのピッチを押したことにする） */
@@ -1371,7 +1391,7 @@ export default function SetPiece3D(props: SetPiece3DProps) {
   );
 }
 
-function Stage3D({ preset, resetNonce, onReset, follow, kick, kicker, helpOpen, onCloseHelp }: SetPiece3DProps) {
+function Stage3D({ preset, resetNonce, onReset, follow, celebration, onGoal, kick, kicker, helpOpen, onCloseHelp }: SetPiece3DProps) {
   const board = useBoard();
   const reducedMotion = usePrefersReducedMotion();
   const [quality, setQuality] = useSp3dQuality();
@@ -1430,12 +1450,17 @@ function Stage3D({ preset, resetNonce, onReset, follow, kick, kicker, helpOpen, 
   const from = acted.current;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const time = useMemo(() => boardTimeline(from, dims), [from.moves, from.stepCount, dims]);
+  // ボタンの色は押したらすぐ変え、割り当ての作り直し（重い）は、そのあとに回す
+  const joyful = useDeferredValue(celebration);
   const plan = useMemo(
-    () => planMotion(buildPlanInput(from, dims, motions ?? new Map<string, ClipData>(), time)),
+    () => planMotion({ ...buildPlanInput(from, dims, motions ?? new Map<string, ClipData>(), time), celebration: joyful }),
     // 時刻や選択だけの変化では作り直さない
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [time, from.slots, from.opponents, from.ball, from.holder, from.setPiece, from.players, motions]
+    [time, from.slots, from.opponents, from.ball, from.holder, from.setPiece, from.players, motions, joyful]
   );
+  // 動きのファイルが届く前の計画では、キーパーが捕る球も入ってしまうので、届いてから知らせる
+  const scored = motions !== null && plan.goalAt !== null;
+  useEffect(() => onGoal(scored), [scored, onGoal]);
 
   const invalidateRef = useRef<(() => void) | null>(null);
   const posedRef = useRef(true);

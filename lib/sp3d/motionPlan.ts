@@ -116,6 +116,8 @@ export interface PlanInput {
   ballRest?: Vec2;
   /** 再生の前からボールを持っている人 */
   holder?: string | null;
+  /** 点が入ったあとに、喜ぶ・悔しがる動きを付けるか（無ければ付ける） */
+  celebration?: boolean;
 }
 
 export interface SampleLayer {
@@ -590,6 +592,10 @@ const FLINCH_Y: [number, number] = [0.9, 2.1];
 /** 最後のシュートが入った・外れたあと、続きを見せる時間（秒） */
 const AFTER_GOAL_S = 4.8;
 const AFTER_SHOT_S = 1.5;
+/** セレブレーションを切ってあるときの、入ったあと（秒）。走っていた人が止まり、倒れたキーパーが体を起こして、落ち着く所まで。1.5 秒だと、起き上がる途中で絵が止まる */
+const AFTER_QUIET_S = 2.28;
+/** そのとき、終わりのうしろに余分に作るコマ。浮いた足は最後の数コマで芝へ下りるので（perform.ts）、足を上げて座り込んだキーパーの、そこを見せない */
+const QUIET_SPARE = 2;
 /** 走り込んで頭で合わせた人が、流れて止まり、向き直るまで（触れてからの秒数） */
 const RUN_ON_S = 2.3;
 /** 盤面の終わりまで走る人がいるときに、終わりのあとも見せる時間。追っていた人も、この間に止まる（止まった絵が、走りかけの形で残らない） */
@@ -929,6 +935,10 @@ export interface MotionPlan {
   ball: BallCourse;
   /** 3D だけ肩を並べている壁の人と、いつまでそうしているか。つかんだら、並んだまま動かす */
   walls: { ids: string[]; until: number }[];
+  /** 最後のシュートが入る時刻。入らなければ null */
+  goalAt: number | null;
+  /** 点が入ったあとに、喜ぶ・悔しがる（人と観客） */
+  celebration: boolean;
   frames: number;
 }
 
@@ -2263,6 +2273,8 @@ export function planMotion(input: PlanInput): MotionPlan {
     };
     last.by = input.actors.filter((a) => a.side !== scorer!.side && !a.keeper).sort((a, b) => far(a) - far(b))[0]?.id ?? null;
   }
+  /** 入ったあとに、喜ぶ・悔しがる動きを付ける。切ってあれば、外れたときと同じように、走り終わって立つところまで */
+  const joyful = last?.result === "goal" && input.celebration !== false;
   /** 決めた人を追いかける味方 */
   const chasers: string[] = [];
   /** 決めた人には追いつけない味方。気付いた順に、始める時刻と動き */
@@ -2295,7 +2307,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     });
     return best;
   };
-  if (last?.result === "goal" && last.by) {
+  if (joyful && last?.by) {
     const side = actorById.get(last.by)?.side;
     const hero = where(last.by, last.at);
     const far = (id: string) => {
@@ -2404,10 +2416,10 @@ export function planMotion(input: PlanInput): MotionPlan {
   const leadIn = Math.max(Math.min(MAX_LEAD_IN_S, lead), runUp);
   for (const p of pins) if (p.roll) end = Math.max(end, p.start + p.roll);
   // 入った・止められたあとの、みなの様子まで見せる
-  if (last) end = Math.max(end, last.at + (last.result === "goal" ? AFTER_GOAL_S : AFTER_SHOT_S));
+  if (last) end = Math.max(end, last.at + (last.result !== "goal" ? AFTER_SHOT_S : joyful ? AFTER_GOAL_S : AFTER_QUIET_S));
   // ボールが弾み終わるまで見せる
   for (const f of free) if (f.end === Infinity) end = Math.max(end, freeLands(f) + 0.15);
-  const frames = Math.ceil((end + leadIn) * FPS) + 2;
+  const frames = Math.ceil((end + leadIn) * FPS) + 2 + (last?.result === "goal" && !joyful ? QUIET_SPARE : 0);
   const timeOf = (i: number) => i * DT - leadIn;
   const frameOf = (t: number) => clamp(Math.round((t + leadIn) * FPS), 0, frames - 1);
   const onGrid = (t: number) => timeOf(frameOf(t));
@@ -3266,7 +3278,7 @@ export function planMotion(input: PlanInput): MotionPlan {
 
   /* 決めた人は、外へ走り抜けて喜ぶ。近くの味方は、追いかけて集まる */
   let joys = new Map<string, Joy>();
-  if (last?.result === "goal" && last.by && places.has(last.by) && !actorById.get(last.by)!.keeper) {
+  if (joyful && last?.by && places.has(last.by) && !actorById.get(last.by)!.keeper) {
     const runner = (id: string, t: number): Runner => {
       const out = mineOf.get(id)!.reduce((m, a) => (a.upper || a.contact > last.at + 0.3 ? m : Math.max(m, a.outStart + 0.05)), t);
       const from = frameOf(out);
@@ -4000,7 +4012,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     }
     /* 最後のシュートのあと：入れば両手を上げる、入れられた・外した・止められた人は頭を抱える */
     const mate = !!last && actorById.get(last.by ?? "")?.side === actor.side;
-    if (last && (!actor.keeper || mate || last.result === "goal")) {
+    if (last && (joyful || (last.result !== "goal" && (!actor.keeper || mate)))) {
       const me = id === last.by;
       const fan = fans.get(id);
       const jumped = mine.some((a) => a.clip.startsWith("cheer"));
@@ -4170,6 +4182,8 @@ export function planMotion(input: PlanInput): MotionPlan {
     holds,
     ball: course,
     walls,
+    goalAt: last?.result === "goal" ? last.at : null,
+    celebration: joyful,
     frames,
   };
 }

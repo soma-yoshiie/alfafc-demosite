@@ -16,6 +16,7 @@ import SpField from "./setpiece/SpField";
 import SpFullPlay from "./setpiece/SpFullPlay";
 import SpStrip from "./setpiece/SpStrip";
 import { DrawPanel, LayoutPanel, MovePanel, useDrawTools, ViewPanel, WordsBox } from "./setpiece/SpPanels";
+import { useCelebration } from "./setpiece/useCelebration";
 import { useKick } from "./setpiece/useKick";
 import { useSpFlow, type Stage } from "./setpiece/useSpFlow";
 import { IconChat, IconExpand } from "./icons";
@@ -167,6 +168,8 @@ export default function SetPieceBoard() {
     setResetNonce((v) => v + 1);
   };
   const [follow, setFollow] = useState(false);
+  const [celebration, setCelebration] = useCelebration();
+  const [scored, setScored] = useState(false);
 
   const playFull = () => {
     if (!flow.n) return board.toast("先に、ピッチの上で動きを描いてください");
@@ -216,7 +219,7 @@ export default function SetPieceBoard() {
         </div>
         <div className="spstage">
           {stage === "view3d" ? (
-            <SetPiece3D preset={preset} resetNonce={resetNonce} onReset={() => pickPreset("overhead")} follow={follow} kick={kick} kicker={flow.w.poses[kick.step]?.holder ?? null} helpOpen={helpOpen && !pc} onCloseHelp={() => setHelpOpen(false)} />
+            <SetPiece3D preset={preset} resetNonce={resetNonce} onReset={() => pickPreset("overhead")} follow={follow} celebration={celebration} onGoal={setScored} kick={kick} kicker={flow.w.poses[kick.step]?.holder ?? null} helpOpen={helpOpen && !pc} onCloseHelp={() => setHelpOpen(false)} />
           ) : (
             <SpField flow={flow} carry={carry} stage={stage} canEdit={canEdit} moveMode={moveMode} whole={whole === st.setPiece} onWhole={() => setWhole(st.setPiece)} placing={placing} onPlace={place} />
           )}
@@ -234,6 +237,8 @@ export default function SetPieceBoard() {
               onPreset={pickPreset}
               follow={follow}
               onFollow={() => setFollow(!follow)}
+              celebration={scored ? celebration : null}
+              onCelebration={() => setCelebration(!celebration)}
               helpOpen={helpOpen}
               onHelp={() => setHelpOpen(!helpOpen)}
               canEdit={canEdit}

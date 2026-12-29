@@ -5263,6 +5263,23 @@ body:has(.mhead) .teamapp .dynrow select {
 .sppanel .spicon.wide {
   padding: 0 8px;
 }
+/* 「セレブレーション」が並ぶ盤面だけ、間を詰めて 1 行に収める。スマホのスタッフは 5 つになるので、左右の余白も使う */
+.sppanel .sptools:has(.spcheer) .spicon.wide {
+  padding: 0 4px;
+}
+.sppanel .sptools:has(> :nth-child(5)) {
+  margin: 0 -14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* 間は等しく。入り切らない幅では、左端から横に送れる */
+.sppanel .sptools:has(> :nth-child(5)) .spicon.wide {
+  margin-left: auto;
+  padding: 0 2px;
+}
+.sppanel .sptools:has(> :nth-child(5)) .spicon.wide:last-child {
+  margin-right: auto;
+}
 .spicon.wide .spline {
   width: 34px;
 }
