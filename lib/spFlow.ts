@@ -51,8 +51,17 @@ export interface FlowScene {
 
 export type Flow = FlowScene[];
 
-/** 流れを置く土台（配置） */
-export type FlowBase = Pick<BoardState, "slots" | "opponents" | "ball" | "holder" | "setPiece">;
+/**
+ * 流れを置く土台（配置）。盤面ではない図（練習メニュー）は、自分の寸法 dims・置いてあるボールを最初に蹴る人 taker・
+ * 線にかかる秒 seconds も渡す（盤面の秒は、線の長さ ÷ 22%/秒。図では、実寸で走る・飛ぶ秒を使う）。
+ * open = 線が 0〜100 の外にも出る（図では、ゴールの裏にも人がいる）
+ */
+export type FlowBase = Pick<BoardState, "slots" | "opponents" | "ball" | "holder" | "setPiece"> & {
+  dims?: PitchDims;
+  taker?: Who;
+  seconds?: { ball: (b: FlowBall) => number; run: (r: FlowRun) => number };
+  open?: boolean;
+};
 
 export const PACE = { slow: 1.4, normal: 1, fast: 0.72 } as const;
 export type PaceId = keyof typeof PACE;
@@ -67,8 +76,8 @@ const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 const last = <T,>(a: readonly T[]): T => a[a.length - 1];
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
-export function dimsOf(base: Pick<FlowBase, "setPiece">): PitchDims {
-  return getPitchDims(base.setPiece?.format ?? 8);
+export function dimsOf(base: Pick<FlowBase, "setPiece" | "dims">): PitchDims {
+  return base.dims ?? getPitchDims(base.setPiece?.format ?? 8);
 }
 
 /** 実寸の距離（m） */
@@ -136,6 +145,7 @@ export function freeSpot(base: FlowBase, near: Point): Point {
 /** 最初のキック（スロー）をする人。ボールを持って始まるなら、その人 */
 export function takerOf(base: FlowBase): Who | null {
   if (base.holder != null && base.holder !== "ball" && basePos(base, base.holder)) return base.holder;
+  if (base.taker != null) return base.taker;
   const all = everyone(base);
   const ownKick = (base.setPiece?.side ?? "attack") === "attack";
   const d = dimsOf(base);
@@ -276,8 +286,8 @@ export function readFlow(st: Pick<BoardState, "moves" | "stepCount"> & FlowBase)
 
 const onPitch = (p: Point): Point => ({ x: clamp(p.x, 0, 100), y: clamp(p.y, 0, 100) });
 
-/** 線の形を保ったまま、始まりと終わりを合わせる（end を省くと、終わりはそのまま） */
-function rePath(path: Point[], start: Point, end?: Point | null): Point[] {
+/** 線の形を保ったまま、始まりと終わりを合わせる（end を省くと、終わりはそのまま）。open = 0〜100 の外に出てよい */
+function rePath(path: Point[], start: Point, end?: Point | null, open = false): Point[] {
   const a = path[0];
   const b = last(path);
   const to = end ?? b;
@@ -290,7 +300,8 @@ function rePath(path: Point[], start: Point, end?: Point | null): Point[] {
   const out = path.map((p, i) => {
     if (i) run += Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y);
     const u = run / total;
-    return onPitch({ x: p.x + da.x * (1 - u) + db.x * u, y: p.y + da.y * (1 - u) + db.y * u });
+    const q = { x: p.x + da.x * (1 - u) + db.x * u, y: p.y + da.y * (1 - u) + db.y * u };
+    return open ? q : onPitch(q);
   });
   out[0] = { ...start };
   out[out.length - 1] = { ...to };
@@ -325,6 +336,11 @@ export function relink(flow: Flow, base: FlowBase): { flow: Flow; poses: Pose[] 
     let b = sc.ball;
     const runs: FlowRun[] = [];
     if (b) {
+      if (base.open && b.kind === "dribble" && b.by != null && (holder == null || dead) && distM(at(b.by) ?? { x: Infinity, y: 0 }, ballAt, d) < 1.5) {
+        // 練習の図：置いてあるボールまで走ってきた人は、拾って、そのまま運ぶ
+        holder = b.by;
+        dead = false;
+      }
       // だれも持っていない（こぼれた・シュートのあと）時は、すぐそばにいる人
       const by: Who | null = holder ?? closeTo(base, at, ballAt, d);
       const before = out[out.length - 1];
@@ -332,7 +348,7 @@ export function relink(flow: Flow, base: FlowBase): { flow: Flow; poses: Pose[] 
         // こぼれた所にいた人が、続けてプレーするなら、その人へのパスだったことにする
         holder = by;
         ballAt = { ...(at(by) as Point) };
-        out[out.length - 1] = { ...before, ball: { ...before.ball, to: by, path: rePath(before.ball.path, before.ball.path[0], ballAt) } };
+        out[out.length - 1] = { ...before, ball: { ...before.ball, to: by, path: rePath(before.ball.path, before.ball.path[0], ballAt, base.open) } };
       }
       if (b.kind === "dribble" && (holder == null || dead)) {
         // 置いてあるボールは運べない。走りとして残す
@@ -348,7 +364,7 @@ export function relink(flow: Flow, base: FlowBase): { flow: Flow; poses: Pose[] 
       const start = at(r.who);
       if (!start || runs.some((x) => x.who === r.who)) continue;
       if (b?.kind === "dribble" && b.by === r.who) continue;
-      const path = rePath(r.path, start);
+      const path = rePath(r.path, start, null, base.open);
       if (lenM(path, d) < MIN_RUN_M) continue;
       if (!b && !dead && r.who === holder) {
         // ボールを持っている人が走れば、ドリブル
@@ -364,7 +380,7 @@ export function relink(flow: Flow, base: FlowBase): { flow: Flow; poses: Pose[] 
         const run = runs.find((r) => r.who === b!.to);
         end = run ? last(run.path) : (at(b.to as Who) as Point);
       }
-      const path = rePath(b.path, start, end);
+      const path = rePath(b.path, start, end, base.open);
       if (b.kind === "dribble" && lenM(path, d) < MIN_RUN_M) b = null;
       else b = path === b.path ? b : { ...b, path };
     }
@@ -436,6 +452,7 @@ export interface Written {
 /** 流れ → 盤面の moves・stepCount（時間はここで決める） */
 export function writeFlow(input: Flow, base: FlowBase): Written {
   const { flow, poses } = relink(input, base);
+  const seconds = base.seconds ?? { ball: ballSeconds, run: runSeconds };
   const moves: Move[] = [];
   const spans: Written["spans"] = [];
   const free = new Map<Who, number>();
@@ -449,11 +466,11 @@ export function writeFlow(input: Flow, base: FlowBase): Written {
     let from = ready;
     let to = ready;
     if (b) {
-      const dur = ballSeconds(b);
+      const dur = seconds.ball(b);
       const run = b.kind === "pass" ? sc.runs.find((r) => r.who === b.to) : undefined;
       from = Math.max(ready, freeAt(b.by));
       // 受ける人が、ボールと同時に着けるまで待つ（前の場面の走りの途中なら、その終わりに合わせる）
-      if (b.kind === "pass" && b.to != null) from = Math.max(from, freeAt(b.to as Who) + (run ? runSeconds(run) : 0) - dur);
+      if (b.kind === "pass" && b.to != null) from = Math.max(from, freeAt(b.to as Who) + (run ? seconds.run(run) : 0) - dur);
       to = from + dur;
       const move: Omit<Move, "start" | "dur" | "step"> =
         b.kind === "dribble"
@@ -462,7 +479,7 @@ export function writeFlow(input: Flow, base: FlowBase): Written {
       list.push({ move: b.ease ? { ...move, ease: b.ease } : move, t: from, dur });
     }
     for (const r of sc.runs) {
-      const dur = runSeconds(r);
+      const dur = seconds.run(r);
       const own = b != null && b.kind !== "dribble" && b.by === r.who;
       const receives = b?.kind === "pass" && b.to === r.who;
       let t = receives

@@ -42,6 +42,7 @@ export default function Header({
   onStartPlacing,
   onWords,
   onFullPlay,
+  leave3d,
 }: {
   /** セットプレーデザイン画面でのみSetPieceBoardから渡される。現在の種別がFK/スローインの
    * ときは「新規作成」も位置を選ぶモードへ入る（setpiece-redesign §3-1・§7） */
@@ -49,6 +50,8 @@ export default function Header({
   /** セットプレーデザインの「…」に出す操作（setpiece-touch §3-5） */
   onWords?: () => void;
   onFullPlay?: () => void;
+  /** 戦術ボードを 3D で見ている間だけ渡される。2D に戻す（board-drill-3d §2） */
+  leave3d?: () => void;
 } = {}) {
   const board = useBoard();
   const name = board.state.teamName;
@@ -62,8 +65,13 @@ export default function Header({
   // PCでは他画面(ライブラリ/チーム運営等)と同様に画面名をロゴに出す。
   // モバイルは従来どおりブランド名(ALFA FOOTBALL)のまま変更しない
   const pc = usePc();
-  const tools = useBoardTools();
+  const tools = useBoardTools(!!leave3d);
   const isAnim = board.mode === "anim";
+  /** 2D でしかできないこと。3D で見ていたら、先に 2D に戻る */
+  const in2d = (act: () => void) => () => {
+    leave3d?.();
+    act();
+  };
 
   // セットプレーデザインの画面だけ「新規作成」を右上へ出す（戦術ボードの「新規」は
   // 操作列のまま変えない＝setpiece-redesign §7）。いまの種別・攻守・人数を引き継いで
@@ -121,12 +129,12 @@ export default function Header({
                   // ui-fix-2026-11-06 §5-2: 戦術ボードは道具列から外した操作をモード別にここへ出す
                   ...(!isSp && !isAnim
                     ? [
-                        { label: "新規作成", icon: <IconPlusSquare />, onClick: tools.newPlay },
+                        { label: "新規作成", icon: <IconPlusSquare />, onClick: in2d(tools.newPlay) },
                         { label: "整列", icon: <IconRotate />, onClick: tools.align },
                         { label: "相手を配置", icon: <span className="oppdot" />, onClick: tools.addOpponent },
                       ]
                     : []),
-                  ...(!isSp
+                  ...(!isSp && !leave3d
                     ? [
                         {
                           label: "ハーフコート",
@@ -139,12 +147,16 @@ export default function Header({
                   ...(!isSp && isAnim
                     ? [
                         { label: "ルート表示", icon: <IconRoute />, onClick: tools.toggleRoute, checked: !!board.showPaths },
+                      ]
+                    : []),
+                  ...(!isSp && isAnim && !leave3d
+                    ? [
                         { label: "描き込み", icon: <IconShapes />, onClick: tools.toggleDrawings, checked: !!board.showDrawings },
                         { label: "残像", icon: <IconGhost />, onClick: tools.toggleGhost, checked: !!board.showGhost },
                       ]
                     : []),
                   ...(!isSp && !isAnim
-                    ? [{ label: "戦術アニメ", icon: <IconFilm />, onClick: board.openStudio }]
+                    ? [{ label: "戦術アニメ", icon: <IconFilm />, onClick: in2d(board.openStudio) }]
                     : []),
                   { label: "ライブラリ", icon: <IconFolder />, onClick: () => board.setScreen("library") },
                   ...(onWords ? [{ label: "文章で作る", icon: <IconChat />, onClick: onWords }] : []),
@@ -191,7 +203,7 @@ export default function Header({
           </div>
         )}
         {!isSp && (
-          <div className="icon" title="戦術アニメ" onClick={board.openStudio}>
+          <div className="icon" title="戦術アニメ" onClick={in2d(board.openStudio)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
               <path d="m6.2 5.3 3.1 3.9" />

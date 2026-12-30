@@ -27,7 +27,7 @@ const KEYS: Row[] = [
   ["Q・E", "下・上へ動く"],
   ["Shift", "速く動く"],
   ["R", "視点を戻す"],
-  ["F", "選んだ選手・ボールを真ん中に"],
+  ["F", "ボールを真ん中に"],
 ];
 
 function Rows({ title, rows }: { title?: string; rows: Row[] }) {

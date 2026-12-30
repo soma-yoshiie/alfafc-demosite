@@ -5627,6 +5627,99 @@ p.splead {
   display: none;
 }
 
+/* ===== board-drill-3d §2・§3: 戦術ボードと練習メニューの 3D（並べ方は、上の .spbody ほかを使う） ===== */
+/* 「3D」⇔「2D に戻る」。道具の列・場面の列の、右の端 */
+.fmini.to3d {
+  position: relative;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0 11px;
+  border-radius: var(--r-md);
+  font-size: 14px;
+  color: var(--accent);
+}
+.fmini.to3d::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* 場面の列では、チップと同じ高さ。押せる範囲だけを 44px に広げる（drill-tap-targets §2 と同じ） */
+.dxsteps .fmini.to3d {
+  height: 30px;
+  font-size: 12px;
+}
+.dxsteps .fmini.to3d::before {
+  inset: -7px 0 -9px;
+}
+/* 戦術アニメ（スマホ）では、ペン・図形と同じ高さ。押せる範囲だけを 44px に広げる */
+.boardapp:has(.mhead) .shapes ~ .to3d {
+  height: auto;
+}
+.boardapp:has(.mhead) .shapes ~ .to3d::before {
+  inset: -4px 0 -7px;
+}
+/* 戦術ボード（スマホ）：フォーメーションの名前が長くて並びきらないときは、ペン・図形の絵と文字を縦に重ねる */
+.boardapp:has(.mhead) .fbar > .formbtn ~ .pen,
+.boardapp:has(.mhead) .fbar > .formbtn ~ .shapes {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  place-content: center;
+  gap: 1px 6px;
+  min-width: 44px;
+  height: 44px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* 練習メニュー（スマホ）：場面が 4 つなどで「3D」だけが次の段に落ちるときは、縦のピッチの右の空いた所に重ねて、
+   ピッチを小さくしない（横のピッチは幅いっぱいなので、段を分ける） */
+.drillapp:has(.mhead) .dxstage:not(:has(.pb-fullh)) .to3d {
+  z-index: 1;
+  align-self: flex-start;
+  margin-bottom: -30px;
+}
+/* 場面の列は、図のときと同じ所に置く */
+.dx .spbody .dxsteps {
+  grid-area: tabs;
+  padding: 8px 10px 10px;
+}
+/* 帯の文。右にボタンがあって 1 行に入らないときは、同じくらいの長さの 2 行に折る */
+.boardapp .spstripnote,
+.dx .spstripnote {
+  line-height: 1.4;
+}
+.boardapp .spstrip .st-btn {
+  flex: none;
+  align-self: center;
+  width: auto;
+  margin-right: 8px;
+}
+.boardapp .spstripnote:has(+ .st-btn),
+.dx .spnote {
+  text-wrap: balance;
+}
+/* 案内の文で縦が足りないときも、視点のボタンはつぶさない */
+.dx .spcams {
+  flex: none;
+}
+/* 速さ 4 つを、幅 320 でも 1 行に収める */
+.boardapp .sprow .spseg,
+.dx .sprow .spseg {
+  gap: 4px;
+}
+.boardapp .sprow .spseg .mseg-item,
+.dx .sprow .spseg .mseg-item {
+  padding: 0 6px;
+}
+/* 場面の意図は 2 行まで */
+.dx .spstripnote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 /* 戦術ボードの描画層（丸・線・ペンが乗る。.pitch の中いっぱい） */
 .pitchzoom {
   position: absolute;
@@ -20566,6 +20659,68 @@ textarea.st-input.mt-msg {
     min-height: 0;
     overflow-y: auto;
   }
+  /* board-drill-3d §6: 「3D」のボタンは、列のほかのボタンと同じ高さ */
+  .fmini.to3d,
+  .dxsteps .fmini.to3d {
+    height: 32px;
+    padding: 0 13px;
+    border-radius: var(--r-sm);
+    font-size: 13px;
+  }
+  .fmini.to3d::before,
+  .dxsteps .fmini.to3d::before {
+    inset: -7px 0;
+  }
+  /* 窓が狭くて道具が並びきらず、列が横へ動くときも、「3D」は右の端に残す（下を通る道具は、列と同じ白で隠す） */
+  .boardapp .fmini.to3d {
+    position: sticky;
+    right: 0;
+    box-shadow:
+      0 0 0 7px var(--surface-lowest),
+      18px 0 0 7px var(--surface-lowest);
+  }
+  /* その幅では、先に「フォーメーション変更」の字を「…」で縮めて、ほかの道具を残す。1080px より狭いときは、字をしまって余白も詰める */
+  .boardapp:not(.spapp) .fbar > .fmini {
+    padding-inline: clamp(11px, 5vw - 40px, 13px);
+  }
+  .boardapp:not(.spapp) .formbtn {
+    flex-shrink: 1;
+  }
+  .boardapp:not(.spapp) .formbtn .fb-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    max-width: max(0px, (100vw - 1079px) * 999);
+    white-space: normal;
+    word-break: break-all;
+  }
+  /* 戦術ボードの 3D。2D のピッチの大きさ（.boardapp .pitch）を使わず、枠いっぱいに置く */
+  .boardapp.spapp .spstage .pitch {
+    height: auto;
+    max-height: none;
+    aspect-ratio: auto;
+    margin: 0;
+  }
+  /* 右の列は 2D のときより 50px 狭い。「8人制 3-3-1」が 2 行に折れないように、左右の余白をやめる */
+  .boardapp.spapp .bpanel .formgridsel {
+    padding-inline: 0;
+  }
+  /* 練習メニューの 3D。場面の列は、図のときと同じく、絵の上に置く */
+  .dx.spapp .spbody {
+    grid-template-areas: "tabs panel" "stage panel" "strip panel";
+    padding: 8px 14px 16px;
+  }
+  .dx .spbody .dxsteps {
+    padding: 2px 0 10px;
+  }
+  .dx .spbody.side > .dxside {
+    grid-area: panel;
+    width: auto;
+  }
+  .dx.spapp header {
+    background: none;
+  }
   .spapp header {
     background: var(--surface-lowest);
     padding: 10px 18px;
@@ -31240,11 +31395,11 @@ body:has(.mhead) .noteapp .nbplchips .chip {
   mask-image: none;
   -webkit-mask-image: none;
 }
-/* 残すのはフォーメーション・ペン・図形（アニメ中はペン・図形）。ほかはヘッダーの「…」へ */
-.boardapp:has(.mhead) .fbar > .fmini:not(.pen):not(.shapes) { display: none; }
+/* 残すのはフォーメーション・ペン・図形・3D（アニメ中はペン・図形・3D）。ほかはヘッダーの「…」へ */
+.boardapp:has(.mhead) .fbar > .fmini:not(.pen):not(.shapes):not(.to3d) { display: none; }
 /* フォーメーションは「4-3-3 ▾」だけ（文言は消してよい：オーナー） */
 .boardapp:has(.mhead) .formbtn .fb-label { display: none; }
-.boardapp:has(.mhead) .formbtn { gap: 6px; padding: 0 12px; }
+.boardapp:has(.mhead) .formbtn { gap: 6px; padding: 0 clamp(8px, 3.2vw, 12px); }
 /* ヘッダー「…」のチェック項目と相手の丸 */
 .mhead-more-item .colorchoice-check { margin-left: auto; margin-right: 6px; }
 .mhead-more-item .oppdot {

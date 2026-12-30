@@ -2504,7 +2504,8 @@ export function BoardProvider({
       return;
     }
     playUntil.current = null;
-    if (play.current.t >= playSource().total) play.current.t = 0;
+    // つまみで終わりまで動かした時刻は、合計にわずかに届かないことがある
+    if (play.current.t >= playSource().total - 0.001) play.current.t = 0;
     play.current.playing = true;
     play.current.last = 0;
     setIsPlaying(true);
@@ -3654,7 +3655,7 @@ export function BoardProvider({
   const applyImport = useCallback(() => {
     if (!pendingImport) return;
     const b = snapshotToBoard(pendingImport);
-    stopPlay();
+    resetPlay();
     setMode("edit");
     setSelActor(null);
     const toSetPiece = !!pendingImport.setPiece;
@@ -3697,7 +3698,7 @@ export function BoardProvider({
       history.replaceState(null, "", window.location.pathname);
     setSheet({ type: null });
     showToast(toSetPiece ? "共有されたセットプレーを読み込みました" : "共有された戦術を読み込みました");
-  }, [pendingImport, stopPlay, showToast, persistSettings]);
+  }, [pendingImport, resetPlay, showToast, persistSettings]);
 
   // 共有リンク読み込みの破棄。pendingImportを消してURLの#p=…も除去し、
   // 開いている確認シート/バナーも閉じる（TacticsBoardの「破棄」・SheetManagerの

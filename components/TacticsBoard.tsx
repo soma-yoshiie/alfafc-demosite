@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type React from "react";
 import { useBoard } from "./BoardProvider";
 import type { SheetType } from "./BoardProvider";
 import Header from "./Header";
 import FormationBar from "./FormationBar";
+import Board3D from "./Board3D";
 import Pitch from "./Pitch";
 import StatBar from "./StatBar";
 import Bench from "./Bench";
 import AnimationStudio from "./AnimationStudio";
 import FullPlayOverlay from "./FullPlayOverlay";
+import Guard3D, { NoViewer } from "./setpiece/Guard3D";
 import {
   AssignBody,
   SlotMenuBody,
@@ -131,6 +133,74 @@ export default function TacticsBoard() {
   const sheetType = board.sheet.type;
   const boardPanelType = pc && isBoardPanelType(sheetType) ? sheetType : null;
   const showImportBanner = pc && board.pendingImport != null;
+
+  /** 3D で見ているか（board-drill-3d §2）。画面を開いたときは、いつも 2D */
+  const [view3d, setView3d] = useState(false);
+  /** 再生を止めて、始めの形に戻す（戦術アニメでは、見ていた時刻のまま） */
+  const rest = () => {
+    if (board.mode === "anim") board.stopPlay();
+    else board.resetPlay();
+  };
+  const open3d = () => {
+    // 3D に無い道具・選択と、開いているパネルを片付ける
+    board.setPenMode(false);
+    board.setShapesOpen(false);
+    board.setSelStroke(null);
+    board.setSelMove(null);
+    board.setSelActor(null);
+    board.closeSheet();
+    rest();
+    // 1.5 倍は、3D の速さの欄に無い
+    if (board.speed === 1.5) board.setSpeed(1);
+    setView3d(true);
+  };
+  const close3d = () => {
+    rest();
+    // 0.25 倍は、戦術アニメの速さの欄に無い
+    if (board.speed < 0.5) board.setSpeed(0.5);
+    setView3d(false);
+  };
+  // 3D のまま、ほかの画面へ移ったときも、同じ片付けをする
+  const leave = useRef(close3d);
+  leave.current = view3d ? close3d : () => {};
+  useEffect(() => () => leave.current(), []);
+  // 戦術アニメに戻ったら、3D で見ていた場面の始まりの形に、丸を置き直す
+  const was3d = useRef(false);
+  const { mode, viewStep, setActiveStep } = board;
+  useLayoutEffect(() => {
+    if (was3d.current && !view3d && mode === "anim") setActiveStep(viewStep);
+    was3d.current = view3d;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view3d]);
+
+  if (view3d)
+    return (
+      <div className="app boardapp spapp">
+        {showImportBanner && <ImportBanner />}
+        <Header leave3d={close3d} />
+        <FormationBar view3d onToggle3d={close3d} />
+        <div className={`spbody${boardPanelType ? " side" : ""}`}>
+          <Guard3D
+            of={[board.state]}
+            fallback={
+              <div className="spstage">
+                <NoViewer>3D を表示できませんでした。ページを読み込み直すか、「2D に戻る」を押して、図で見てください。</NoViewer>
+              </div>
+            }
+          >
+            <Board3D
+              wide={pc}
+              onMake={() => {
+                close3d();
+                board.openStudio();
+              }}
+            />
+          </Guard3D>
+          {boardPanelType && <BoardPanelHost type={boardPanelType} />}
+        </div>
+      </div>
+    );
+
   const cls = [
     "app",
     "boardapp",
@@ -145,7 +215,7 @@ export default function TacticsBoard() {
     <div className={cls}>
       {showImportBanner && <ImportBanner />}
       <Header />
-      <FormationBar />
+      <FormationBar view3d={false} onToggle3d={open3d} />
       <div className="scroll">
         <Pitch />
         <div className="boardside">

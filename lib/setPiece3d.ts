@@ -91,6 +91,11 @@ export function getPitchDims(format: PitchFormat = 8): PitchDims {
   return PITCH_DIMS_BY_FORMAT[format];
 }
 
+/** 盤面のピッチの寸法。戦術ボードは、枠の数で決める */
+export function boardDims({ setPiece, slots }: Pick<BoardState, "setPiece" | "slots">): PitchDims {
+  return getPitchDims(setPiece ? setPiece.format ?? 8 : slots.length <= 8 ? 8 : 11);
+}
+
 /** 8人制の寸法（既定値。以下の後方互換エイリアス群のベース） */
 const DEFAULT_DIMS = PITCH_DIMS_BY_FORMAT[8];
 
@@ -466,22 +471,46 @@ export function standClearanceY(x: number, z: number): number {
   if (out === 0 || out === Infinity) return 0;
   return out <= 16 ? 2.8 + 0.55 * out : Math.min(STADIUM_VIEW.topY + 2, 11.6 + (out - 16) * 4.4);
 }
+/** その点が、客席か、前へ張り出した屋根の中か（手前にあってピッチを隠すかを調べる） */
+export function insideStand(x: number, y: number, z: number): boolean {
+  if (y > STADIUM_VIEW.topY) return false;
+  const out = bowlOutM(x, z);
+  if (out === 0 || out === Infinity) return false;
+  return y < (out < 18 ? 1.3 + 0.5 * out : 17.2 + 0.63 * (out - 18)) || (y > 30 && out > 9);
+}
 /** 放送カメラを後ろへ下げる限界（|x|。これより外は上の段の客席の中） */
 const BROADCAST_LIMIT_X_M = 56.5;
 
+/** 相手のキーパーとみなす、相手のゴールの真ん中からの遠さ（盤面の %）。戦術ボードでは、味方のキーパーの始めの所を裏返した所（8〜9）まで入れる */
+const OPP_KEEPER_PCT = { setPiece: 8, open: 11 };
 /**
  * 相手には役割が無いので、相手のゴール（y = 100）の前の中央にいる 1 人をキーパーにする。
  * こちらのゴールの前にいる相手は攻めている人なので、数えない（守備の CK で 2 人目のキーパーが出ないように）
  */
-export function findOppKeeper(opponents: readonly { x: number; y: number }[]): number {
+export function findOppKeeper({ opponents, setPiece }: Pick<BoardState, "opponents" | "setPiece">): number {
   let best = -1;
-  let bestD = 8;
-  opponents.forEach((o, i) => {
+  let bestD = setPiece ? OPP_KEEPER_PCT.setPiece : OPP_KEEPER_PCT.open;
+  opponents?.forEach((o, i) => {
     const d = Math.hypot(o.x - 50, o.y - 100);
     if (d < bestD) {
       bestD = d;
       best = i;
     }
+  });
+  return best;
+}
+
+/** 味方の枠 0（フォーメーションの GK の枠）の人が、これより前（盤面の %）にいれば、キーパーではなく、フィールドの人として使っている */
+const OWN_KEEPER_Y = 35;
+/**
+ * 戦術ボードの、味方のキーパー（枠の番号。いなければ -1）。2D の役割は、置いた所で決まる（自分のゴールの前に置けば GK）ので、
+ * 引いて守る盤面では GK が何人にもなり、前へ出したキーパーは GK でなくなる。3D では、いつも 1 人だけにする
+ */
+export function findOwnKeeper({ slots }: Pick<BoardState, "slots">): number {
+  if (slots[0]?.pid != null && slots[0].y < OWN_KEEPER_Y) return 0;
+  let best = -1;
+  slots.forEach((s, i) => {
+    if (s.pid != null && s.role === "GK" && (best < 0 || Math.hypot(s.x - 50, s.y) < Math.hypot(slots[best].x - 50, slots[best].y))) best = i;
   });
   return best;
 }
@@ -750,8 +779,7 @@ export function computeCameraPreset(
   // gk: 狙われるゴールを守る人の目で、ボールを見る（攻撃のセットプレーは相手の、ほかは自分たちのキーパー）
   const theirs = state.setPiece?.side === "attack";
   const goalZ = boardYToWorldZ(theirs ? 100 : 0, dims);
-  const opp = state.opponents ?? [];
-  const token = theirs ? opp[findOppKeeper(opp)] : state.slots.find((s) => s.pid != null && s.role === "GK");
+  const token = theirs ? state.opponents?.[findOppKeeper(state)] : state.slots.find((s) => s.pid != null && s.role === "GK");
   const keeper = token && boardToWorld(token, dims);
   const eye = keeper && Math.hypot(keeper.x, keeper.z - goalZ) < 9 ? keeper : { x: 0, z: goalZ - Math.sign(goalZ) * 1.7 };
   return {

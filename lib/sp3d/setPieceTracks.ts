@@ -7,13 +7,18 @@
 import { absStart, alongPath, animTotal } from "../animation";
 import { boardToWorld, findOppKeeper, trajectoryHeightM, worldPathLengthM, type PitchDims } from "../setPiece3d";
 import { buildSetPieceLayout, toLayoutKind } from "../setPieceLayouts";
-import { moveKind, moveTrajectory, type Actor, type BoardState, type Move, type Point } from "../types";
+import { isOppActor, moveKind, moveTrajectory, type Actor, type BoardState, type Move, type Point } from "../types";
 import type { PlanActor, PlanBall, PlanClip, PlanInput, Vec2, Vec3 } from "./motionPlan";
-import { buildTimeline, type ViewTimeline } from "./timeline";
+import type { OpenBoard, Person } from "./openBoard";
+import { buildTimeline, chosenPace, type ViewTimeline } from "./timeline";
 
 /** 既定の配置は壁を 2.5〜3.5m 離して置く（見やすさのため。setPieceLayouts.ts）。それも壁とみなす */
 const BOARD_WALL_GAP_M = 3.6;
 const BALL_R = 0.11;
+/** 流れの中で、落ちてきた球を、頭でそのまま出すのは、ここまで（m。落とす・ゴール前で合わせる）。それより遠くへは、止めてから蹴る */
+const OPEN_HEAD_FAR_M = 13;
+/** 置いてあるボールを運びに来る人が、時刻 0 までにかける時間（[足す秒, 速さ m/s, 限り]） */
+const FETCH_S = [0.7, 3.4, 3.6];
 
 /** 盤面の動きの、3D での始まりと長さ */
 function span(moves: Move[], m: Move, time: ViewTimeline): { start: number; dur: number } {
@@ -83,10 +88,12 @@ function toGoalLine(path: Point[], dims: PitchDims): Point[] {
   return [...path, { x: inside(b.x + ((b.x - a.x) * rest) / (b.y - a.y)), y }];
 }
 
-export function boardTimeline(state: BoardState, dims: PitchDims): ViewTimeline {
-  const keepers = new Set<Move["to"]>([`opp${findOppKeeper(state.opponents ?? [])}`]);
+export function boardTimeline(state: OpenBoard, dims: PitchDims): ViewTimeline {
+  const keepers = new Set<Move["to"]>([`opp${findOppKeeper(state)}`]);
   state.slots.forEach((s, i) => s.role === "GK" && keepers.add(i));
-  return buildTimeline(state.moves, animTotal(state.moves, state.stepCount), dims, state.setPiece?.kind === "throwin", keepers);
+  const { paces } = state;
+  const pace = paces && ((m: Move) => paces.get(m) ?? chosenPace(m));
+  return buildTimeline(state.moves, animTotal(state.moves, state.stepCount), dims, state.setPiece?.kind === "throwin", keepers, pace, state.setPiece ? undefined : OPEN_HEAD_FAR_M);
 }
 
 /**
@@ -94,14 +101,46 @@ export function boardTimeline(state: BoardState, dims: PitchDims): ViewTimeline 
  * 空き枠（pid なし）は含めない。
  */
 export function buildPlanInput(
-  state: BoardState,
+  state: OpenBoard,
   dims: PitchDims,
   clips: ReadonlyMap<string, PlanClip>,
   time: ViewTimeline = boardTimeline(state, dims)
 ): PlanInput {
-  const { moves, slots } = state;
+  const { moves, slots, opener } = state;
   const opponents = state.opponents ?? [];
   const actors: PlanActor[] = [];
+  /** 離れた所から来て、置いてあるボールを始めに蹴る・運ぶ人（openBoard.ts）が、来る前にいる所 */
+  let comes: PlanInput["opener"];
+  let swaps: PlanInput["swaps"];
+  let lead: number | undefined;
+  const pathOf = (who: Person, base: Point): PlanActor["pos"] => {
+    if (opener?.who !== who) return track(moves, who, base, dims, time);
+    if (!opener.apart) {
+      comes = { id: String(who) };
+      return track(moves, who, base, dims, time);
+    }
+    const early = (m: Move) => absStart(moves, m) < opener.since - 1e-6;
+    const own = moves.filter((m) => m.actor === who);
+    if (!opener.way) {
+      comes = { id: String(who), pos: track(own.filter(early), who, base, dims, time) };
+      return track(own.filter((m) => !early(m)), who, opener.at, dims, time);
+    }
+    const spot = boardToWorld(opener.at, dims);
+    swaps = [{ at: time.toView(opener.since), holder: String(who), x: spot.x, z: spot.z }];
+    // その前に時間があれば、その間に来る（openBoard.ts が、線を足してある）。無ければ、時刻 0 までに来る
+    if (opener.since > 0) return track(moves, who, base, dims, time);
+    const { way } = opener;
+    const line = track(own, who, way[way.length - 1], dims, time);
+    const s = Math.min(FETCH_S[2], FETCH_S[0] + worldPathLengthM(way, dims) / FETCH_S[1]);
+    lead = s;
+    return (t, out) => {
+      if (t >= 0) return line(t, out);
+      const u = Math.max(0, 1 + t / s);
+      const p = boardToWorld(alongPath(way, u * u * (3 - 2 * u)), dims);
+      out.x = p.x;
+      out.z = p.z;
+    };
+  };
   const spots = defaultTakerSpots(state.setPiece, dims);
   /** 既定の配置の「蹴る人」ではない選手（置き直した・別の人が蹴る） */
   const placed = (p: Point): boolean => !spots.some((q) => Math.abs(p.x - q.x) < 0.3 && Math.abs(p.y - q.y) < 0.3);
@@ -112,19 +151,19 @@ export function buildPlanInput(
       side: "own",
       keeper: s.role === "GK",
       number: state.players.find((p) => p.id === s.pid)?.number ?? undefined,
-      pos: track(moves, i, s, dims, time),
+      pos: pathOf(i, s),
       placed: placed(s),
       yaw: 0,
     });
   });
-  const oppKeeper = findOppKeeper(opponents);
+  const oppKeeper = findOppKeeper(state);
   opponents.forEach((o, i) => {
     actors.push({
       id: `opp${i}`,
       side: "opp",
       keeper: i === oppKeeper,
       number: Number(o.label) || undefined,
-      pos: track(moves, `opp${i}`, o, dims, time),
+      pos: pathOf(`opp${i}`, o),
       placed: placed(o),
       yaw: Math.PI,
     });
@@ -150,6 +189,8 @@ export function buildPlanInput(
       from: boardToWorld(path[0], dims),
       to: boardToWorld(path[path.length - 1], dims),
       ...span(moves, m, time),
+      // 戦術ボードで、だれかが運ぶ線（openBoard.ts）。その人の足元に付いていくので、蹴る球には数えない（番号は残す）
+      ...(!state.setPiece && kind === "dribble" && toId !== undefined && { dur: 0 }),
       flight: flying ? Math.max(m.dur, time.flights.get(m) ?? 0) : undefined,
       kind: kind === "shot" ? "shot" : kind === "pass" ? "pass" : "dribble",
       trajectory,
@@ -161,6 +202,15 @@ export function buildPlanInput(
       set: time.sets.has(m),
     });
   }
+
+  /** だれも持っていないボールを、始めに蹴る側。戦術ボードでは、受け取る人の側か、そのゴールへ攻める側（どちらでもなければ味方） */
+  const kickingSide = (): "own" | "opp" => {
+    if (state.setPiece) return state.setPiece.side === "attack" ? "own" : "opp";
+    if (opener) return isOppActor(opener.who) ? "opp" : "own";
+    const kick = balls.reduce((a, b) => (b.start < a.start ? b : a), balls[0]);
+    if (kick?.toGoal) return kick.to.z > 0 ? "own" : "opp";
+    return actors.find((a) => a.id === kick?.toId)?.side ?? "own";
+  };
 
   const firstLine = moves
     .filter((m) => m.actor === "ball" && m.path.length >= 1)
@@ -183,9 +233,12 @@ export function buildPlanInput(
       goalH: dims.goalHeightM,
       netDepth: dims.goalNetDepthM,
       wallGap: BOARD_WALL_GAP_M,
-      takerSide: state.setPiece ? (state.setPiece.side === "attack" ? "own" : "opp") : undefined,
+      takerSide: kickingSide(),
     },
     holder: state.holder === null || state.holder === undefined ? null : String(state.holder),
+    opener: comes,
+    swaps,
+    lead,
     ballRest: boardToWorld(firstLine?.path[0] ?? state.ball, dims),
   };
 }

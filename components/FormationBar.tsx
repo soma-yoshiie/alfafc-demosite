@@ -3,6 +3,7 @@
 import { useBoard } from "./BoardProvider";
 import PenControls from "./PenControls";
 import ShapesBar from "./ShapesBar";
+import View3DButton from "./View3DButton";
 import {
   IconFilm,
   IconGhost,
@@ -17,7 +18,7 @@ import {
 type BoardCtx = ReturnType<typeof useBoard>;
 
 /** 道具列（PC）とヘッダーの「…」（スマホ）が同じ処理を呼ぶための共通関数（ui-fix-2026-11-06 §5-2） */
-export function boardToolActions(board: BoardCtx) {
+export function boardToolActions(board: BoardCtx, view3d: boolean) {
   return {
     newPlay: () => board.newPlay(),
     align: () => {
@@ -28,7 +29,7 @@ export function boardToolActions(board: BoardCtx) {
       const count = (board.state.opponents ?? []).length;
       board.addOpponent();
       if (count === 0)
-        board.toast("相手トークンを配置しました（ドラッグで移動・押して編集）");
+        board.toast(view3d ? "相手を配置しました（ドラッグで移動）" : "相手トークンを配置しました（ドラッグで移動・押して編集）");
     },
     toggleHalf: () => {
       const next = board.state.pitchView === "half" ? "full" : "half";
@@ -49,16 +50,17 @@ export function boardToolActions(board: BoardCtx) {
   };
 }
 
-export function useBoardTools() {
+export function useBoardTools(view3d: boolean) {
   const board = useBoard();
-  return boardToolActions(board);
+  return boardToolActions(board, view3d);
 }
 
-export default function FormationBar() {
+export default function FormationBar({ view3d, onToggle3d }: { view3d: boolean; onToggle3d: () => void }) {
   const board = useBoard();
-  const act = boardToolActions(board);
-  // 編集系コントロールはスタッフのみ（選手は共有戦術の閲覧のみ）
-  if (board.auth.role !== "coach") return null;
+  const act = boardToolActions(board, view3d);
+  const to3d = <View3DButton on={view3d} onClick={onToggle3d} />;
+  // 編集系コントロールはスタッフのみ（選手は共有戦術の閲覧と、3D だけ）
+  if (board.auth.role !== "coach") return <div className="fbar">{to3d}</div>;
   const isAnim = board.mode === "anim";
 
   // ペン・図形・ハーフは編集/アニメ両モードで共通のボタン
@@ -98,9 +100,13 @@ export default function FormationBar() {
       <div className="fbar">
         {isAnim ? (
           <>
-            {penBtn}
-            {shapesBtn}
-            {halfBtn}
+            {!view3d && (
+              <>
+                {penBtn}
+                {shapesBtn}
+                {halfBtn}
+              </>
+            )}
             <button
               className={`fmini${board.showPaths ? " on" : ""}`}
               title="ルート矢印の表示/非表示"
@@ -109,22 +115,26 @@ export default function FormationBar() {
               <IconRoute />
               <span>ルート表示</span>
             </button>
-            <button
-              className={`fmini${board.showDrawings ? " on" : ""}`}
-              title="ペン・図形の描き込みの表示/非表示"
-              onClick={act.toggleDrawings}
-            >
-              <IconShapes />
-              <span>描き込み</span>
-            </button>
-            <button
-              className={`fmini${board.showGhost ? " on" : ""}`}
-              title="残像（前の場面の開始位置）の表示/非表示"
-              onClick={act.toggleGhost}
-            >
-              <IconGhost />
-              <span>残像</span>
-            </button>
+            {!view3d && (
+              <>
+                <button
+                  className={`fmini${board.showDrawings ? " on" : ""}`}
+                  title="ペン・図形の描き込みの表示/非表示"
+                  onClick={act.toggleDrawings}
+                >
+                  <IconShapes />
+                  <span>描き込み</span>
+                </button>
+                <button
+                  className={`fmini${board.showGhost ? " on" : ""}`}
+                  title="残像（前の場面の開始位置）の表示/非表示"
+                  onClick={act.toggleGhost}
+                >
+                  <IconGhost />
+                  <span>残像</span>
+                </button>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -140,7 +150,10 @@ export default function FormationBar() {
             <button
               className="fmini"
               title="新しい戦術を作成"
-              onClick={act.newPlay}
+              onClick={() => {
+                if (view3d) onToggle3d(); // 新しい盤面には、まだだれもいない
+                act.newPlay();
+              }}
             >
               <IconPlusSquare />
               <span>新規</span>
@@ -161,19 +174,24 @@ export default function FormationBar() {
               <span className="oppdot" />
               <span>＋相手</span>
             </button>
-            {penBtn}
-            {shapesBtn}
-            {halfBtn}
-            <button
-              className="fmini"
-              title="アニメーションを作成"
-              onClick={board.openStudio}
-            >
-              <IconFilm />
-              <span>アニメ</span>
-            </button>
+            {!view3d && (
+              <>
+                {penBtn}
+                {shapesBtn}
+                {halfBtn}
+                <button
+                  className="fmini"
+                  title="アニメーションを作成"
+                  onClick={board.openStudio}
+                >
+                  <IconFilm />
+                  <span>アニメ</span>
+                </button>
+              </>
+            )}
           </>
         )}
+        {to3d}
       </div>
       {board.penMode && (
         <div className="fbarpen">

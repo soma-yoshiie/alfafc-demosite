@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
+import { toScene, type Frame } from "@/lib/sp3d/frame";
 import { ballHolder, ballPosition, type MotionPlan, type Vec3 } from "@/lib/sp3d/motionPlan";
 import { BALL_RADIUS_M, createBall } from "./ball";
 import type { Sp3dQuality } from "./matchLight";
@@ -33,9 +34,11 @@ const trailY = (y: number) => y - 0.088 * (1 - THREE.MathUtils.smoothstep(y, BAL
 
 export interface BallViewProps {
   plan: MotionPlan;
+  /** 計画を場面のどこに置くか。省くと、計画の座標のまま */
+  frame?: Frame;
   getTime: () => number;
   /** 指で何かを動かしている間の位置。使わなければ false を返す */
-  getDragBall: (out: Vec3) => boolean;
+  getDragBall?: (out: Vec3) => boolean;
   handRef: MutableRefObject<BallHandPosition>;
   /** いま描いている位置を書き出す（注視・追従の先） */
   positionRef: MutableRefObject<Vec3>;
@@ -183,6 +186,7 @@ function createTrail() {
 
 export default function BallView({
   plan,
+  frame,
   getTime,
   getDragBall,
   handRef,
@@ -195,6 +199,7 @@ export default function BallView({
   const ball = useMemo(() => createBall({ quality }), [quality]);
   const trail = useMemo(createTrail, []);
   const spin = useMemo(() => spinTable(plan), [plan]);
+  const turn = useMemo(() => frame && new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), frame.yaw), [frame]);
   const hitRef = useRef<THREE.Mesh>(null);
   const work = useRef({ p: { x: 0, y: 0, z: 0 }, a: new THREE.Quaternion(), b: new THREE.Quaternion() });
 
@@ -217,9 +222,10 @@ export default function BallView({
   useFrame(({ camera, size }) => {
     const t = getTime();
     const { p, a, b } = work.current;
-    const dragging = getDragBall(p);
+    const dragging = getDragBall?.(p) ?? false;
     if (!dragging) {
       ballPosition(plan.ball, t, p);
+      if (frame) toScene(frame, p, p);
       const hand = handRef.current;
       if (hand.active) {
         const k = hand.weight;
@@ -242,6 +248,7 @@ export default function BallView({
     a.fromArray(spin, i * 4);
     b.fromArray(spin, Math.min(n - 1, i + 1) * 4);
     ball.mesh.quaternion.slerpQuaternions(a, b, f - i);
+    if (turn) ball.mesh.quaternion.premultiply(turn);
 
     /* 通った線：直近の 1.5 秒ぶんを、時刻から引き直す。終わりの続きでは消していく（止まった絵の選手に線が重ならないように） */
     const fade = THREE.MathUtils.clamp(1 - (t - plan.total) / TRAIL_FADE_S, 0, 1);
@@ -267,6 +274,7 @@ export default function BallView({
           continue;
         }
         ballPosition(plan.ball, u, p);
+        if (frame) toScene(frame, p, p);
         const o = (count - 1) * 3;
         const d = Math.hypot(p.x - trail.at[o], trailY(p.y) - trail.at[o + 1], p.z - trail.at[o + 2]);
         if (joined && d > JUMP_M) break;

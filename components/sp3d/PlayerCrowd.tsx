@@ -30,6 +30,7 @@ import {
 import { MATCH_LOOK, type Sp3dQuality } from "./matchLight";
 import { createPose, samplePose, type ClipData } from "@/lib/sp3d/pose";
 import { breathe, createPerformance, type Performance } from "@/lib/sp3d/perform";
+import { toScene, type Frame } from "@/lib/sp3d/frame";
 import { ballHolder, createSample, dataPosition, sample, type MotionPlan, type Vec2 } from "@/lib/sp3d/motionPlan";
 import { LOWER_JOINTS, STUD_M, soleEnds, solveFK } from "@/lib/sp3d/body";
 import { JOINT_COUNT, jointIndex } from "@/lib/sp3d/rig";
@@ -55,10 +56,15 @@ export interface BallHandPosition {
   z: number;
 }
 
+/** 選手の id → いま描いている所（場面の座標） */
+export type Places = Map<string, Vec2>;
+
 export interface PlayerCrowdProps {
   assets: PlayerAssets;
   clips: ReadonlyMap<string, ClipData>;
   plan: MotionPlan;
+  /** 計画を場面のどこに置くか。省くと、計画の座標のまま（指で動かす画面では使わない） */
+  frame?: Frame;
   players: CrowdPlayer[];
   /** 再生の時刻（秒）。助走のぶんは -plan.leadIn から */
   getTime: () => number;
@@ -73,6 +79,8 @@ export interface PlayerCrowdProps {
   getDragShift?: (id: string, out: Vec2) => boolean;
   reducedMotion?: boolean;
   ballHandRef?: MutableRefObject<BallHandPosition>;
+  /** 描いた所を、毎コマここへ書く（番号の丸 FarTags が読む） */
+  places?: Places;
   /** 全員の通しの姿勢が出来ているか（再生は、出来るまで少し待つ） */
   readyRef?: MutableRefObject<boolean>;
 }
@@ -85,6 +93,8 @@ const IDLE_WINDOW_S = 6;
  */
 const BAKE_SLICE_MS = [8, 24];
 const BAKE_STILL_MS = 60;
+/** 姿勢を作っている組。この部品がいくつあっても、一度に作るのは 1 組だけ（画面を止める時間が、組の数だけ延びないように） */
+let baking: Performance | null = null;
 /** 作り終わった人が、下書きの姿勢から移るまで（秒） */
 const FADE_S = 0.2;
 /** [近づいたときに細かくする距離, 離れたときに粗くする距離] */
@@ -189,6 +199,7 @@ export default function PlayerCrowd({
   assets,
   clips,
   plan,
+  frame,
   players,
   getTime,
   quality,
@@ -199,6 +210,7 @@ export default function PlayerCrowd({
   getDragShift,
   reducedMotion = false,
   ballHandRef,
+  places,
   readyRef,
 }: PlayerCrowdProps) {
   const { gl, invalidate } = useThree();
@@ -325,15 +337,22 @@ export default function PlayerCrowd({
       const from = performance.now();
       const slice = BAKE_SLICE_MS[from - drawnAt.current < BAKE_STILL_MS ? 0 : 1];
       let left = 1;
-      while (left > 0 && performance.now() - from < slice) left = acting.work();
+      if (!baking || baking === acting) {
+        baking = acting;
+        while (left > 0 && performance.now() - from < slice) left = acting.work();
+      }
       if (readyRef) readyRef.current = left === 0;
       // 描き直すのは、全員ぶんが出来たときだけ（1 人出来るたびに描くと、その間は作れない）
       if (left > 0) timer = window.setTimeout(step, 0);
-      else invalidate();
+      else {
+        baking = null;
+        invalidate();
+      }
     };
     step();
     return () => {
       window.clearTimeout(timer);
+      if (baking === acting) baking = null;
       if (readyRef) readyRef.current = true;
     };
   }, [acting, invalidate, readyRef]);
@@ -398,6 +417,7 @@ export default function PlayerCrowd({
       const s = sample(plan, body.id, t, work.sample);
       body.group.visible = !!s;
       if (!s) {
+        places?.delete(body.id);
         soles?.dark.setXY(n * 2, 0, 0).setXY(n * 2 + 1, 0, 0);
         if (blobs) {
           work.matrix.makeScale(0, 0, 0);
@@ -405,6 +425,10 @@ export default function PlayerCrowd({
           blobs.mesh.setMatrixAt(n * 2 + 1, work.matrix);
         }
         continue;
+      }
+      if (frame) {
+        toScene(frame, s, s);
+        s.yaw += frame.yaw;
       }
       let x = s.x;
       let z = s.z;
@@ -436,6 +460,12 @@ export default function PlayerCrowd({
       if (i.amount * still > 0.01) breathe(pose, i.clock, (n * 0.618) % 1, i.amount * still);
       applyPose(body.bones, pose);
       body.group.position.set(x, -STUD_M, z);
+      if (places) {
+        const at = places.get(body.id) ?? { x: 0, z: 0 };
+        at.x = x;
+        at.z = z;
+        places.set(body.id, at);
+      }
       body.group.rotation.y = s.yaw;
 
       /* 細かさ */

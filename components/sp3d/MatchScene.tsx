@@ -2,7 +2,7 @@
 
 /**
  * 試合の場面：光・霧・スタジアム・ピッチ・ゴール 2 つ・旗 4 本（specs/sp3d-models.md §7〜§9）。
- * 盤面の形は知らない。空は呼ぶ側で足す。
+ * 盤面の形は知らない。空は呼ぶ側で足す。練習のコート（ground）では、線の範囲・ゴールの置き場を替える。
  *
  * ・どれも部品ごとに作って捨てる。1 つが失敗しても、ほかは出る（console.error は 1 回）
  * ・影の範囲と近くの芝の葉は、毎コマ、カメラの注視点に合わせる（新しい物は作らない）
@@ -12,7 +12,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { PitchDims } from "@/lib/setPiece3d";
 import { createMatchLight, MATCH_LOOK, type MatchLight, type Sp3dQuality } from "./matchLight";
-import { createPitch, type Pitch } from "./pitch";
+import { createPitch, type Pitch, type PitchLines } from "./pitch";
 import { netAt, type MotionPlan } from "@/lib/sp3d/motionPlan";
 import { createCornerFlag, createGoal, type Goal, type Prop } from "./goal";
 import { paint, tint } from "./paint";
@@ -31,6 +31,29 @@ const GROUND_Z_M = 170;
 const GROUND_COLOR = "#39443c";
 /** ふちから外へ向かう濃さ */
 const GROUND_ALPHA = [1, 0.82, 0.55, 0.3, 0.12, 0];
+
+/** ゴールの線の真ん中と、網の側への向き（回転 y。0 なら +z の側） */
+export interface GoalSpot {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** 試合ではないコート（練習メニュー）。旗も観客も無い */
+export interface Ground {
+  lines: PitchLines;
+  stripeM: number;
+  goals: readonly GoalSpot[];
+}
+
+/** 網を揺らす・観客を喜ばせる、1 つのボールの計画 */
+export interface ScenePlay {
+  plan: MotionPlan;
+  getTime: () => number;
+  /** その計画のピッチの長さ（m）と、+z の端・-z の端にあるゴール（goals の番号。無ければ -1） */
+  lengthM: number;
+  ends: readonly [number, number];
+}
 
 /** 作る → 場面に足す → 片付ける。作れなかったら何も出さない。onBuilt は、作り終えて（作れなくても）場面に足したあと */
 function useBuilt<T>(
@@ -138,11 +161,11 @@ function GroundFade({ from }: { from: number }) {
   return <primitive object={mesh} />;
 }
 
-function StadiumView({ asset: { data, failed }, plan, getTime, onReady }: { asset: Asset<StadiumAsset>; plan: MotionPlan; getTime: () => number; onReady: () => void }) {
+function StadiumView({ asset: { data, failed }, crowd, plays, onReady }: { asset: Asset<StadiumAsset>; crowd: boolean; plays: readonly ScenePlay[]; onReady: () => void }) {
   const stadium = useBuilt<Stadium>(
-    () => (data ? createStadium(data.gltf, { quality: data.quality }) : null),
+    () => (data ? createStadium(data.gltf, { quality: data.quality, crowd }) : null),
     (s) => s.dispose(),
-    [data],
+    [data, crowd],
     "スタジアム",
     onReady
   );
@@ -150,9 +173,11 @@ function StadiumView({ asset: { data, failed }, plan, getTime, onReady }: { asse
     if (failed) onReady();
   }, [failed, onReady]);
   // 観客：点が入ると、入れた側の人が立って跳ねる（セレブレーションを切ってあれば、座ったまま）
-  const goal = useMemo(() => (plan.celebration && plan.ball.free.find((f) => f.net)?.net) || null, [plan]);
+  const play = crowd ? plays[0] : undefined;
+  const goal = useMemo(() => (play?.plan.celebration && play.plan.ball.free.find((f) => f.net)?.net) || null, [play]);
   useFrame(() => {
-    const t = getTime();
+    if (!play) return;
+    const t = play.getTime();
     stadium?.cheer(t, goal ? t - goal.hit : NO_GOAL, goal?.goal ?? 0);
   });
   if (!stadium) return failed ? <GroundFade from={0} /> : null;
@@ -164,34 +189,35 @@ function StadiumView({ asset: { data, failed }, plan, getTime, onReady }: { asse
   );
 }
 
-function PitchView({ dims, env, plan, getTime, onReady }: { dims: PitchDims; env: EnvAsset; plan: MotionPlan; getTime: () => number; onReady: () => void }) {
+function PitchView({ dims, ground, env, plays, onReady }: { dims: PitchDims; ground?: Ground; env: EnvAsset; plays: readonly ScenePlay[]; onReady: () => void }) {
   const { camera, controls } = useThree();
   const pitch = useBuilt<Pitch>(
-    () => createPitch({ dims, quality: env.quality, textures: env.textures }),
+    () => createPitch({ dims, quality: env.quality, textures: env.textures, lines: ground?.lines, stripeM: ground?.stripeM }),
     (p) => {
       // 先に場面から外す（外さないと、次の描画で捨てた形がもう一度 GPU に載って残る）
       p.group.removeFromParent();
       p.dispose();
     },
-    [dims, env],
+    // ゴールの置き場だけが替わったとき（練習の場面の切り替え）は、芝を作り直さない
+    [dims, ground?.lines, ground?.stripeM, env],
     "ピッチ",
     onReady
   );
   const goals = useBuilt<Goal[]>(
     () =>
-      [1, -1].map((end) => {
+      (ground?.goals ?? [1, -1].map((end): GoalSpot => ({ x: 0, z: (end * dims.pitchLengthM) / 2, yaw: end > 0 ? 0 : Math.PI }))).map((at) => {
         const g = createGoal({ dims, quality: env.quality, textures: env.textures });
-        g.group.position.z = (end * dims.pitchLengthM) / 2;
-        if (end < 0) g.group.rotation.y = Math.PI;
+        g.group.position.set(at.x, 0, at.z);
+        g.group.rotation.y = at.yaw;
         return g;
       }),
     (list) => list.forEach(removeProp),
-    [dims, env],
+    [dims, ground, env],
     "ゴール"
   );
   const flags = useBuilt<Prop[]>(
     () =>
-      [-1, 1].flatMap((sx) =>
+      (ground ? [] : [-1, 1]).flatMap((sx) =>
         [-1, 1].map((sz) => {
           const f = createCornerFlag({ quality: env.quality });
           f.group.position.set((sx * dims.pitchWidthM) / 2, 0, (sz * dims.pitchLengthM) / 2);
@@ -200,24 +226,32 @@ function PitchView({ dims, env, plan, getTime, onReady }: { dims: PitchDims; env
         })
       ),
     (list) => list.forEach(removeProp),
-    [dims, env],
+    [dims, ground, env],
     "コーナーフラッグ"
   );
   const target = useRef(new THREE.Vector3());
   const push = useRef({ x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, bx: 0, by: 0, bz: 0, age: 0, deep: 0 });
+  /** 揺れているゴール */
+  const waving = useRef(new Set<number>());
   useFrame(() => {
     // ゴールの網：ボールに押されて膨らみ、揺れが消えていく
     const p = push.current;
-    const at = netAt(plan, getTime(), p);
-    if (at) {
-      p.z = p.z * at - dims.pitchLengthM / 2;
+    const now = waving.current;
+    now.clear();
+    for (const { plan, getTime, lengthM, ends } of plays) {
+      const at = netAt(plan, getTime(), p);
+      if (!at) continue;
+      const i = ends[at > 0 ? 0 : 1];
+      p.z = p.z * at - lengthM / 2;
       p.x *= at;
       p.px *= at;
       p.pz *= at;
       p.bx *= at;
-      p.bz = p.bz * at - dims.pitchLengthM / 2;
+      p.bz = p.bz * at - lengthM / 2;
+      goals?.[i]?.wave(p);
+      now.add(i);
     }
-    goals?.forEach((g, i) => g.wave(at === (i ? -1 : 1) ? p : null));
+    goals?.forEach((g, i) => now.has(i) || g.wave(null));
   });
   useFrame(() => {
     if (!pitch) return;
@@ -236,21 +270,22 @@ function PitchView({ dims, env, plan, getTime, onReady }: { dims: PitchDims; env
 
 export default function MatchScene({
   dims,
+  ground,
   quality,
   env,
   stadium,
-  plan,
-  getTime,
+  plays,
   onReady,
 }: {
   dims: PitchDims;
+  /** 試合のコート（全部の線・両端のゴール・旗・観客）なら省く */
+  ground?: Ground;
   quality: Sp3dQuality;
   /** 芝と網の絵（読み終わるまで null） */
   env: EnvAsset | null;
   stadium: Asset<StadiumAsset>;
-  /** ゴールの網の揺れと、観客の喜びに使う */
-  plan: MotionPlan;
-  getTime: () => number;
+  /** ゴールの網の揺れと、観客の喜び（最初の 1 つ）に使う */
+  plays: readonly ScenePlay[];
   /** ピッチとスタジアムを場面に足し終えた（作れなかったときも呼ぶ） */
   onReady: () => void;
 }) {
@@ -264,8 +299,8 @@ export default function MatchScene({
   return (
     <>
       <Lights quality={quality} />
-      <StadiumView asset={stadium} plan={plan} getTime={getTime} onReady={onStadium} />
-      {env && <PitchView dims={dims} env={env} plan={plan} getTime={getTime} onReady={onPitch} />}
+      <StadiumView asset={stadium} crowd={!ground} plays={plays} onReady={onStadium} />
+      {env && <PitchView dims={dims} ground={ground} env={env} plays={plays} onReady={onPitch} />}
     </>
   );
 }

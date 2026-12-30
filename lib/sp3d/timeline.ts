@@ -55,7 +55,7 @@ const CONTROL_S = 0.55;
 export const TAKE_KICK_S = 1.1;
 /** 受けた所で蹴る人が、ほかの人の走りを待つ間が、これより長く TAKE_KICK_S より短い（秒）と、止めた直後に慌てて蹴ることになる */
 export const ONE_TOUCH_S = { foot: 0.5, head: 0.8 };
-/** 頭で飛ばせるのは、ここまで（m）。浮き球が着いた瞬間に、それより遠くへ出すように描いてあれば、止めてから、足で蹴る（キーパーは、近くへ出すときも、手で捕ってから） */
+/** 頭で飛ばせるのは、ここまで（m。使う側が短くできる）。浮き球が着いた瞬間に、それより遠くへ出すように描いてあれば、止めてから、足で蹴る（キーパーは、近くへ出すときも、手で捕ってから） */
 const HEAD_FAR_M = 25;
 /** そのときの、止めてから蹴るまで（秒）。大きく振る分、いつもより長い */
 const TAKE_FAR_S = 1.3;
@@ -170,14 +170,25 @@ interface Run {
   late: boolean;
 }
 
-/** thrown = 1 本目のボールは、線の外から投げる。keepers = キーパー（浮き球は、手で捕ってから出す） */
-export function buildTimeline(moves: Move[], boardTotal: number, dims: PitchDims, thrown = false, keepers: ReadonlySet<Move["to"]> = new Set()): ViewTimeline {
+/** 人が選んだ速さ（1 = ふつう。大きいほど、ゆっくり） */
+export const chosenPace = (m: Move): number => m.dur / durFromPath(m.path);
+
+/** thrown = 1 本目のボールは、線の外から投げる。keepers = キーパー（浮き球は、手で捕ってから出す）。pace = 線ごとの、選んだ速さ。headFar = 頭で飛ばせる遠さ（m） */
+export function buildTimeline(
+  moves: Move[],
+  boardTotal: number,
+  dims: PitchDims,
+  thrown = false,
+  keepers: ReadonlySet<Move["to"]> = new Set(),
+  pace: (m: Move) => number = chosenPace,
+  headFar = HEAD_FAR_M
+): ViewTimeline {
   const stops = new Set<Move>();
   const sets = new Set<Move>();
   for (;;) {
     const slow: Move[] = [];
     const held: Move[] = [];
-    const made = build(moves, boardTotal, dims, thrown, keepers, stops, sets, slow, held);
+    const made = build(moves, boardTotal, dims, thrown, keepers, pace, headFar, stops, sets, slow, held);
     if (!slow.length && !held.length) return made;
     for (const m of slow) stops.add(m);
     for (const m of held) sets.add(m);
@@ -188,7 +199,19 @@ export function buildTimeline(moves: Move[], boardTotal: number, dims: PitchDims
  * stops = 運び終わって止まる線、sets = 走り終わって、止めて受けてから蹴る線と、その球。slow へ、次に蹴るまでかけて運ぶと遅くなりすぎる線を、
  * held へ、そのまま蹴るはずが、ほかの人を待つので、止めてから蹴ることになる線を書き足す
  */
-function build(moves: Move[], boardTotal: number, dims: PitchDims, thrown: boolean, keepers: ReadonlySet<Move["to"]>, stops: ReadonlySet<Move>, sets: ReadonlySet<Move>, slow: Move[], held: Move[]): ViewTimeline {
+function build(
+  moves: Move[],
+  boardTotal: number,
+  dims: PitchDims,
+  thrown: boolean,
+  keepers: ReadonlySet<Move["to"]>,
+  pace: (m: Move) => number,
+  headFar: number,
+  stops: ReadonlySet<Move>,
+  sets: ReadonlySet<Move>,
+  slow: Move[],
+  held: Move[]
+): ViewTimeline {
   const used = moves.filter((m) => m.path.length >= 2 && m.dur > 0).map((m) => ({ m, start: absStart(moves, m), end: absStart(moves, m) + m.dur }));
   const kicks = used.filter((u) => isKick(u.m)).sort((a, b) => a.start - b.start);
   const legs = used.filter((u) => u.m.actor !== "ball").sort((a, b) => a.start - b.start);
@@ -323,7 +346,7 @@ function build(moves: Move[], boardTotal: number, dims: PitchDims, thrown: boole
     const gears = { v0, v1, top: carries ? CARRY_MPS : TOP_MPS, down: heads || (strike && !back) ? SETTLE : STOP_DOWN, up: m.ease === "dash" ? 6.5 : 5, soft: meets ? MEET : undefined };
     const shape = runProfile(pts, gears);
     // 「速く・ゆっくり」を選んだぶんは、3D でも少し残す
-    const chosen = clamp(Math.sqrt(m.dur / durFromPath(m.path)), 0.88, 1.8);
+    const chosen = clamp(Math.sqrt(pace(m)), 0.88, 1.8);
     // 走りの勢いのまま蹴る・頭で合わせる人と、ボールを運ぶ人は、遅くしない
     const calm =
       length > CALM_M || carries || before || after || m.ease === "dash" || ((strike || heads) && !back)
@@ -393,7 +416,7 @@ function build(moves: Move[], boardTotal: number, dims: PitchDims, thrown: boole
     const [p, q] = [world(got.m.path[got.m.path.length - 1]), world(b.m.path[0])];
     if (Math.hypot(p.x - q.x, p.z - q.z) > 4) continue;
     const high = moveTrajectory(got.m) === "lofted";
-    const far = high && (keepers.has(got.m.to) || worldPathLengthM(b.m.path, dims) > HEAD_FAR_M);
+    const far = high && (keepers.has(got.m.to) || worldPathLengthM(b.m.path, dims) > headFar);
     const fly = Math.max(b.m.dur, flights.get(b.m)!);
     const long = toView(b.end) - toView(b.start);
     const first = got === kicks[0];

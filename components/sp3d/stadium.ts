@@ -47,7 +47,8 @@ const CLOTH = [
 ];
 const SKIN = ["#dcae8b", "#c08a66", "#e6bd9c", "#a27454"];
 
-export function createStadium(gltf: StadiumGltf, opts: { quality: Sp3dQuality }): Stadium {
+/** crowd = 観客を入れる（練習では、だれもいない） */
+export function createStadium(gltf: StadiumGltf, opts: { quality: Sp3dQuality; crowd: boolean }): Stadium {
   const group = new THREE.Group();
   group.name = "stadium";
   const disposables: { dispose(): void }[] = [];
@@ -79,7 +80,7 @@ export function createStadium(gltf: StadiumGltf, opts: { quality: Sp3dQuality })
       const pts = o as THREE.Points;
       if (opts.quality !== "high") return;
       if (o.name === "SEATS") group.add(...buildSeats(pts.geometry, keep, play));
-      if (o.name === "CROWD") group.add(...buildCrowd(pts.geometry, keep, play));
+      if (o.name === "CROWD" && opts.crowd) group.add(...buildCrowd(pts.geometry, keep, play));
       return;
     }
     const src = o as THREE.Mesh;
@@ -97,7 +98,7 @@ export function createStadium(gltf: StadiumGltf, opts: { quality: Sp3dQuality })
     } else if (src.name === "SEATROWS") {
       const tex = keep(canvasTexture(drawSeatRows(), true));
       material = keep(floodlit(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.4 })));
-      group.add(...buildRowCrowd(src.geometry, src.matrixWorld, keep, play));
+      if (opts.crowd) group.add(...buildRowCrowd(src.geometry, src.matrixWorld, keep, play));
     }
     if (!material) return;
     const mesh = new THREE.Mesh(src.geometry, material);

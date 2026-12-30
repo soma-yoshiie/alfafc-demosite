@@ -66,12 +66,16 @@ const TILE_M = 0.5;
 const PITCH_RADIUS_M = 100;
 const LINE_HALF_M = 0.06;
 const SPOT_R_M = 0.11;
+/** 芝の面の外（ここに置いた線は見えない） */
+const FAR_M = 1000;
 
 /** ピッチと近くの葉で同じ色・同じ線になるように、塗りの式を共有する */
 const COMMON_GLSL = /* glsl */ `
 uniform vec4 uHalf;   // x: 幅の半分, y: 長さの半分, z: PA の幅の半分, w: PA の奥行
 uniform vec4 uArea;   // x: GA の幅の半分, y: GA の奥行, z: PK マーク, w: センターサークル半径
 uniform float uCornerR;
+uniform float uStripe; // 刈り目の幅
+uniform float uFrom;   // 線を引くのは、z がこれより大きい所だけ
 uniform vec3 uMean;
 uniform vec3 uTint;
 
@@ -90,9 +94,9 @@ vec3 macroTint(vec2 p) {
   float y = smoothstep(0.55, 0.85, vnoise(p / 5.3 + 41.0)); // 少し黄色い所
   return v * mix(vec3(1.0), vec3(1.13, 1.02, 0.85), y * 0.6);
 }
-/** 刈り目の縞。ゴールラインから PA の奥行の 1/3 ごと（11 人制 5.5m・8 人制 4m）。-1〜1 */
+/** 刈り目の縞。ゴールラインから数える。-1〜1 */
 float stripeWave(vec2 p, float fw) {
-  float u = (uHalf.y - abs(p.y)) / (uHalf.w / 3.0);
+  float u = (uHalf.y - abs(p.y)) / uStripe;
   fw = max(fw, 0.002);
   float a = abs(mod(u + fw * 0.5, 2.0) - 1.0);
   float b = abs(mod(u - fw * 0.5, 2.0) - 1.0);
@@ -144,7 +148,7 @@ float lineCover(vec2 p, vec2 dx, vec2 dy) {
   vec2 nk = k * sign(p) / rk;
   float fk = max(abs(dot(nk, dx)) + abs(dot(nk, dy)), 0.003);
   c = max(c, band(rk - uCornerR, fk) * seg(a.x, -B, W, fx) * seg(a.y, -B, L, fz)); // コーナーアーク
-  return c;
+  return c * clamp((p.y - uFrom) / fz + 0.5, 0.0, 1.0);
 }
 const vec3 PAINT = vec3(0.66, 0.69, 0.64);
 `;
@@ -159,10 +163,17 @@ const CLOSE_SHADOW = /* glsl */ `#include <shadowmap_vertex>
   vDirectionalShadowCoord[ 0 ].z -= directionalLightShadows[ 0 ].shadowBias;
 #endif`;
 
+/** 線を引く範囲。half = 中央線から +z の側だけ、none = 引かない（外を暗くもしない） */
+export type PitchLines = "all" | "half" | "none";
+
 export interface PitchOptions {
   dims: PitchDims;
   quality: Sp3dQuality;
   textures?: EnvTextures;
+  /** 省くと全部 */
+  lines?: PitchLines;
+  /** 刈り目の幅（m）。省くと、PA の奥行の 1/3（11 人制 5.5m・8 人制 4m） */
+  stripeM?: number;
 }
 
 export interface Pitch {
@@ -180,7 +191,7 @@ function solidTexture(r: number, g: number, b: number, color: boolean): THREE.Da
   return t;
 }
 
-export function createPitch({ dims, quality, textures }: PitchOptions): Pitch {
+export function createPitch({ dims, quality, textures, lines = "all", stripeM = dims.paDepthM / 3 }: PitchOptions): Pitch {
   const fallbacks: THREE.Texture[] = [];
   const pick = (key: EnvTextureKey, rgb: [number, number, number], color: boolean) => {
     const t = textures?.[key];
@@ -189,10 +200,13 @@ export function createPitch({ dims, quality, textures }: PitchOptions): Pitch {
     fallbacks.push(s);
     return s;
   };
+  const bare = lines === "none";
   const uniforms = {
-    uHalf: { value: new THREE.Vector4(dims.pitchWidthM / 2, dims.pitchLengthM / 2, dims.paWidthM / 2, dims.paDepthM) },
+    uHalf: { value: new THREE.Vector4(bare ? FAR_M : dims.pitchWidthM / 2, bare ? FAR_M : dims.pitchLengthM / 2, dims.paWidthM / 2, dims.paDepthM) },
     uArea: { value: new THREE.Vector4(dims.gaWidthM / 2, dims.gaDepthM, dims.pkSpotM, dims.centerCircleRM) },
     uCornerR: { value: dims.cornerArcRM },
+    uStripe: { value: stripeM },
+    uFrom: { value: bare ? FAR_M : lines === "half" ? -LINE_HALF_M : -FAR_M },
     uMean: { value: GRASS_MEAN },
     uTint: { value: GRASS_TINT },
   };
@@ -238,7 +252,7 @@ export function createPitch({ dims, quality, textures }: PitchOptions): Pitch {
         // 遠くは葉の明暗を弱める（模様が散らつかない）
         grass = mix(grass, uMean, smoothstep(6.0, 40.0, gDist) * 0.6);
         vec2 toCam = normalize(cameraPosition.xz - gp + vec2(1e-4));
-        float su = (abs(gdx.y) + abs(gdy.y)) / (uHalf.w / 3.0);
+        float su = (abs(gdx.y) + abs(gdy.y)) / uStripe;
         vec3 col = grass * uTint * macroTint(gp) * mix(1.0, big, 0.4) * stripeGain(gp, toCam, su) * outsideGain(gp);
         // 線。近くでは葉のでこぼこに合わせて、ふちが少し不ぞろいになる
         vec2 jit = vec2(blade - 1.0, gN.x) * 0.01 * (1.0 - smoothstep(3.0, 14.0, gDist));

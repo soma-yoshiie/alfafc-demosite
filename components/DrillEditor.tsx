@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type React from "react";
+import dynamic from "next/dynamic";
 import type {
   DiscSize,
   DrillItemKind,
@@ -23,6 +24,8 @@ import type { DrillSheet } from "./DrillProvider";
 import { SendTargetField, type SendTarget } from "./SendTarget";
 import DrillItemView from "./DrillItemView";
 import DrillLines from "./DrillLines";
+import Guard3D, { NoViewer } from "./setpiece/Guard3D";
+import View3DButton from "./View3DButton";
 import {
   IconCopy,
   IconDownload,
@@ -36,6 +39,22 @@ import {
   IconUndo,
 } from "./icons";
 import { MobileHeader, MobileHeaderAction, MobileHeaderMore } from "./MobileHeader";
+
+/** 3D（board-drill-3d §3）。three.js を含む重い部品なので、「3D」を押したときに初めて読み込む。読み込む間も、並びを同じ高さにしておく */
+const Drill3D = dynamic(() => import("./Drill3D"), {
+  ssr: false,
+  loading: () => (
+    <>
+      <div className="spstage">
+        <div className="pitchwrap sp3dwrap">
+          <div className="pitch sp3dpitch sp3dloading">3Dビューを読み込み中…</div>
+        </div>
+      </div>
+      <div className="spstrip" />
+      <div className="sppanel p-view3d" />
+    </>
+  ),
+});
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -277,6 +296,15 @@ function Inner() {
     null
   );
 
+  /** 3D で見ているか。見るだけで、図は変えない */
+  const [view3d, setView3d] = useState(false);
+  const toggle3d = () => {
+    if (labelEdit) commitLabel();
+    drill.setTool(null);
+    drill.select(null);
+    setView3d(!view3d);
+  };
+
   const isLine = tool !== null && (LINE_TOOLS as string[]).includes(tool);
   const isItem = tool !== null && (ITEM_TOOLS as string[]).includes(tool);
 
@@ -397,6 +425,7 @@ function Inner() {
 
   /* ---- キーボードショートカット ---- */
   useEffect(() => {
+    if (view3d) return; // 3D の間は、見えていない図を消したり戻したりしない
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (
@@ -425,7 +454,7 @@ function Inner() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drill]);
+  }, [drill, view3d]);
 
   // PC専用パネル(.dxside)が開いたら選択中ツールを解除する。
   // パレットが見えない状態でツールが選択されたままだとピッチへ誤って置いてしまうため
@@ -468,7 +497,14 @@ function Inner() {
         保存した練習メニュー <span>{drill.drills.length}件</span>
       </h2>
       <div className="controls">
-        <button className="bigbtn" style={{ width: "100%", margin: 0 }} onClick={drill.newDrill}>
+        <button
+          className="bigbtn"
+          style={{ width: "100%", margin: 0 }}
+          onClick={() => {
+            setView3d(false);
+            drill.newDrill();
+          }}
+        >
           ＋ 新規作成
         </button>
       </div>
@@ -588,8 +624,73 @@ function Inner() {
     send: sendBody,
   };
 
+  // PC(1024px以上)：drill.sheetが開いている間はツールパレットの代わりに
+  // 「パネル」（ヘッダ＝タイトル＋‹ツールへ戻る＋各シートの中身）を表示する。
+  // 中身(libraryBody等)はモバイルのボトムシートと共通のJSXをそのまま流用
+  const panel = dxPanelType && (
+    <div className="dxpanel">
+      <div className="dxpanelhead">
+        <button
+          type="button"
+          className="dxpanelback"
+          onClick={() => drill.openSheet(null)}
+        >
+          {view3d ? "‹ 戻る" : "‹ ツールへ戻る"}
+        </button>
+        <div className="dxpaneltitle">{DRILL_PANEL_TITLE[dxPanelType]}</div>
+      </div>
+      <div className="dxpanelbody">{dxPanelBody[dxPanelType]}</div>
+    </div>
+  );
+
+  /* 場面（シーン）チップ列。1つ目の練習でも「＋ 場面」を見つけられるよう場面が1つでも表示する。
+     3D では、見る場面を選ぶだけ */
+  const steps = (
+    <div className="dxsteps">
+      {Array.from({ length: sceneCount }).map((_, i) => (
+        <div
+          key={i}
+          className={`dxstep${scene === i ? " on" : ""}`}
+          onClick={() => drill.setScene(i)}
+        >
+          <span>場面{i + 1}</span>
+          {sceneCount > 1 && !view3d && (
+            <button
+              type="button"
+              className="dxstepx"
+              title="この場面を削除"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (
+                  window.confirm(
+                    `場面${i + 1}を削除しますか？この場面の配置と意図も消えます。`
+                  )
+                )
+                  drill.removeScene(i);
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+      ))}
+      {!view3d && (
+        <button
+          type="button"
+          className="dxstepadd"
+          title="新しい場面を追加（現在の配置を複製して次の動きを描く）"
+          disabled={sceneCount >= 6}
+          onClick={drill.addScene}
+        >
+          ＋ 場面
+        </button>
+      )}
+      <View3DButton on={view3d} onClick={toggle3d} />
+    </div>
+  );
+
   return (
-    <div className="app drillapp dx">
+    <div className={`app drillapp dx${view3d ? " spapp" : ""}`}>
       {pc ? (
         <header>
           {/* board-squad-and-pc-polish §1: 左にレール(.conrail)があるため「‹ ホーム」は不要 */}
@@ -679,290 +780,252 @@ function Inner() {
         />
       )}
 
-      <div className="dxbody">
-        <div className="dxstage">
-          {/* 場面（シーン）チップ列。1つ目の練習でも「＋ 場面」を見つけられるよう場面が1つでも表示する */}
-          <div className="dxsteps">
-            {Array.from({ length: sceneCount }).map((_, i) => (
-              <div
-                key={i}
-                className={`dxstep${scene === i ? " on" : ""}`}
-                onClick={() => drill.setScene(i)}
-              >
-                <span>場面{i + 1}</span>
-                {sceneCount > 1 && (
-                  <button
-                    type="button"
-                    className="dxstepx"
-                    title="この場面を削除"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (
-                        window.confirm(
-                          `場面${i + 1}を削除しますか？この場面の配置と意図も消えます。`
-                        )
-                      )
-                        drill.removeScene(i);
-                    }}
-                  >
-                    ×
-                  </button>
-                )}
+      {view3d ? (
+        <div className={`spbody${panel ? " side" : ""}`}>
+          {steps}
+          <Guard3D
+            of={[doc, scene]}
+            fallback={
+              <div className="spstage">
+                <NoViewer>3D を表示できませんでした。ページを読み込み直すか、「2D に戻る」を押して、図で見てください。</NoViewer>
               </div>
-            ))}
-            <button
-              type="button"
-              className="dxstepadd"
-              title="新しい場面を追加（現在の配置を複製して次の動きを描く）"
-              disabled={sceneCount >= 6}
-              onClick={drill.addScene}
-            >
-              ＋ 場面
-            </button>
-          </div>
+            }
+          >
+            <Drill3D doc={doc} scene={scene} wide={pc} />
+          </Guard3D>
+          {panel && <aside className="dxside">{panel}</aside>}
+        </div>
+      ) : (
+        <div className="dxbody">
+          <div className="dxstage">
+            {steps}
 
-          <div className="dxpitchwrap">
-            <div className={`pitchbox pb-${doc.pitchType}`}>
-              <div
-                className={`pitch ${doc.pitchType} disc-${(doc.discSize ?? "L").toLowerCase()}${
-                  tool ? " arming" : ""
-                }`}
-                ref={drill.pitchRef}
-                onPointerDown={onPointerDown}
-                onPointerMove={onPointerMove}
-                onPointerUp={onPointerUp}
-                style={{ touchAction: "none" }}
-              >
-                <Markings type={doc.pitchType} />
-                <DrillLines />
-                {sceneItems.map((it) => (
-                  <DrillItemView key={it.id} item={it} />
-                ))}
-                {sceneItems.length === 0 && sceneLines.length === 0 && !tool && (
-                  <div className="hint">
-                    パレットからアイテムや動線を選んで
-                    <br />
-                    ピッチに配置しましょう
-                  </div>
-                )}
-              </div>
-
-              {/* 選択した動線の端点ハンドル */}
-              {selLine && tool === null && (
-                <>
-                  <LineHandle line={selLine} index={0} />
-                  <LineHandle line={selLine} index={selLine.path.length - 1} />
-                </>
-              )}
-
-              {/* 選択対象のコンテキストツールバー */}
-              {showCtx && ctxAnchor && (
+            <div className="dxpitchwrap">
+              <div className={`pitchbox pb-${doc.pitchType}`}>
                 <div
-                  className={`dxctx${ctxBelow ? " below" : ""}`}
-                  style={{ left: `${ctxAnchor.x}%`, top: `${ctxAnchor.yTop}%` }}
+                  className={`pitch ${doc.pitchType} disc-${(doc.discSize ?? "L").toLowerCase()}${
+                    tool ? " arming" : ""
+                  }`}
+                  ref={drill.pitchRef}
+                  onPointerDown={onPointerDown}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerUp}
+                  style={{ touchAction: "none" }}
                 >
-                  {selItem && (
-                    <>
-                      <button
-                        title="複製"
-                        onClick={() => drill.duplicateItem(selItem.id)}
-                      >
-                        <IconCopy />
-                      </button>
-                      {selItem.kind === "goal" && (
-                        <button title="90°回転" onClick={() => drill.rotateItem(selItem.id)}>
-                          <IconRotate />
-                        </button>
-                      )}
-                      {(selItem.kind === "player" ||
-                        selItem.kind === "oppo" ||
-                        selItem.kind === "text") && (
+                  <Markings type={doc.pitchType} />
+                  <DrillLines />
+                  {sceneItems.map((it) => (
+                    <DrillItemView key={it.id} item={it} />
+                  ))}
+                  {sceneItems.length === 0 && sceneLines.length === 0 && !tool && (
+                    <div className="hint">
+                      パレットからアイテムや動線を選んで
+                      <br />
+                      ピッチに配置しましょう
+                    </div>
+                  )}
+                </div>
+
+                {/* 選択した動線の端点ハンドル */}
+                {selLine && tool === null && (
+                  <>
+                    <LineHandle line={selLine} index={0} />
+                    <LineHandle line={selLine} index={selLine.path.length - 1} />
+                  </>
+                )}
+
+                {/* 選択対象のコンテキストツールバー */}
+                {showCtx && ctxAnchor && (
+                  <div
+                    className={`dxctx${ctxBelow ? " below" : ""}`}
+                    style={{ left: `${ctxAnchor.x}%`, top: `${ctxAnchor.yTop}%` }}
+                  >
+                    {selItem && (
+                      <>
                         <button
-                          title={selItem.kind === "text" ? "テキストを編集" : "番号・ラベルを編集"}
-                          onClick={() =>
-                            setLabelEdit({
-                              id: selItem.id,
-                              value: selItem.label ?? "",
-                              isNew: false,
-                            })
-                          }
+                          title="複製"
+                          onClick={() => drill.duplicateItem(selItem.id)}
                         >
-                          <span className="tx">あ</span>
+                          <IconCopy />
                         </button>
-                      )}
+                        {selItem.kind === "goal" && (
+                          <button title="90°回転" onClick={() => drill.rotateItem(selItem.id)}>
+                            <IconRotate />
+                          </button>
+                        )}
+                        {(selItem.kind === "player" ||
+                          selItem.kind === "oppo" ||
+                          selItem.kind === "text") && (
+                          <button
+                            title={selItem.kind === "text" ? "テキストを編集" : "番号・ラベルを編集"}
+                            onClick={() =>
+                              setLabelEdit({
+                                id: selItem.id,
+                                value: selItem.label ?? "",
+                                isNew: false,
+                              })
+                            }
+                          >
+                            <span className="tx">あ</span>
+                          </button>
+                        )}
+                        <button
+                          className="danger"
+                          title="削除"
+                          onClick={() => drill.removeItem(selItem.id)}
+                        >
+                          <IconTrash />
+                        </button>
+                      </>
+                    )}
+                    {selLine && (
                       <button
                         className="danger"
-                        title="削除"
-                        onClick={() => drill.removeItem(selItem.id)}
+                        title="動線を削除"
+                        onClick={() => drill.removeLine(selLine.id)}
                       >
                         <IconTrash />
                       </button>
-                    </>
-                  )}
-                  {selLine && (
-                    <button
-                      className="danger"
-                      title="動線を削除"
-                      onClick={() => drill.removeLine(selLine.id)}
-                    >
-                      <IconTrash />
-                    </button>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
 
-              {/* ラベル・テキスト編集 */}
-              {labelEdit && selItem && (
-                <div
-                  className="dxlabeledit"
-                  style={{ left: `${selItem.x}%`, top: `${100 - selItem.y}%` }}
-                >
-                  <input
-                    autoFocus
-                    value={labelEdit.value}
-                    placeholder={selItem.kind === "text" ? "テキストを入力" : "番号・ラベル"}
-                    onChange={(e) => setLabelEdit({ ...labelEdit, value: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) commitLabel();
-                      if (e.key === "Escape") {
-                        if (labelEdit.isNew) drill.removeItem(labelEdit.id);
-                        setLabelEdit(null);
-                      }
-                    }}
-                    onBlur={commitLabel}
-                  />
-                </div>
-              )}
+                {/* ラベル・テキスト編集 */}
+                {labelEdit && selItem && (
+                  <div
+                    className="dxlabeledit"
+                    style={{ left: `${selItem.x}%`, top: `${100 - selItem.y}%` }}
+                  >
+                    <input
+                      autoFocus
+                      value={labelEdit.value}
+                      placeholder={selItem.kind === "text" ? "テキストを入力" : "番号・ラベル"}
+                      onChange={(e) => setLabelEdit({ ...labelEdit, value: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) commitLabel();
+                        if (e.key === "Escape") {
+                          if (labelEdit.isNew) drill.removeItem(labelEdit.id);
+                          setLabelEdit(null);
+                        }
+                      }}
+                      onBlur={commitLabel}
+                    />
+                  </div>
+                )}
 
-            </div>
-
-            {/* 元に戻す / やり直す。.dxpitchwrap(place-items:center)基準の絶対配置にすることで
-                ピッチ左"外"の余白に浮く=ピッチ内左下の配置物をボタンが塞がない。
-                pitchbox内に置くと必ずピッチ上に乗り、意図欄の追加でdxstage基準も使えない */}
-            <div className="dxundo">
-              <button disabled={!drill.canUndo} onClick={drill.undo} title="元に戻す（Ctrl+Z）">
-                <IconUndo />
-              </button>
-              <button disabled={!drill.canRedo} onClick={drill.redo} title="やり直す（Ctrl+Shift+Z）">
-                <IconRedo />
-              </button>
-            </div>
-          </div>
-
-          {/* この場面の意図テキスト */}
-          <div className="dxintent">
-            <label htmlFor="dxintent-ta">この場面の意図</label>
-            <textarea
-              id="dxintent-ta"
-              rows={2}
-              placeholder="この場面でしてほしい動き・ねらい（例: 2人目が受けたら3人目が裏へ走る）"
-              value={doc.sceneIntents?.[scene] ?? ""}
-              onChange={(e) => drill.setSceneIntent(scene, e.target.value)}
-            />
-          </div>
-        </div>
-
-        <aside className="dxside">
-          {dxPanelType ? (
-            // PC(1024px以上)：drill.sheetが開いている間はツールパレットの代わりに
-            // 「パネル」（ヘッダ＝タイトル＋‹ツールへ戻る＋各シートの中身）を表示する。
-            // 中身(libraryBody等)はモバイルのボトムシートと共通のJSXをそのまま流用
-            <div className="dxpanel">
-              <div className="dxpanelhead">
-                <button
-                  type="button"
-                  className="dxpanelback"
-                  onClick={() => drill.openSheet(null)}
-                >
-                  ‹ ツールへ戻る
-                </button>
-                <div className="dxpaneltitle">{DRILL_PANEL_TITLE[dxPanelType]}</div>
               </div>
-              <div className="dxpanelbody">{dxPanelBody[dxPanelType]}</div>
+
+              {/* 元に戻す / やり直す。.dxpitchwrap(place-items:center)基準の絶対配置にすることで
+                  ピッチ左"外"の余白に浮く=ピッチ内左下の配置物をボタンが塞がない。
+                  pitchbox内に置くと必ずピッチ上に乗り、意図欄の追加でdxstage基準も使えない */}
+              <div className="dxundo">
+                <button disabled={!drill.canUndo} onClick={drill.undo} title="元に戻す（Ctrl+Z）">
+                  <IconUndo />
+                </button>
+                <button disabled={!drill.canRedo} onClick={drill.redo} title="やり直す（Ctrl+Shift+Z）">
+                  <IconRedo />
+                </button>
+              </div>
             </div>
-          ) : (
-            <>
-              <section className="dxsec">
-                <h3>ピッチ</h3>
-                <div className="dxseg">
-                  {(["half", "full", "fullh", "blank"] as PitchType[]).map((p) => (
-                    <button
-                      key={p}
-                      className={doc.pitchType === p ? "on" : ""}
-                      onClick={() => drill.setPitchType(p)}
-                    >
-                      {PITCH_LABEL[p]}
-                    </button>
-                  ))}
-                </div>
-                <div className="dxrow">
-                  <span className="dxlbl">丸の大きさ</span>
-                  <div className="dxseg sm">
-                    {(["L", "M", "S"] as DiscSize[]).map((s) => (
+
+            {/* この場面の意図テキスト */}
+            <div className="dxintent">
+              <label htmlFor="dxintent-ta">この場面の意図</label>
+              <textarea
+                id="dxintent-ta"
+                rows={2}
+                placeholder="この場面でしてほしい動き・ねらい（例: 2人目が受けたら3人目が裏へ走る）"
+                value={doc.sceneIntents?.[scene] ?? ""}
+                onChange={(e) => drill.setSceneIntent(scene, e.target.value)}
+              />
+            </div>
+          </div>
+
+          <aside className="dxside">
+            {panel ?? (
+              <>
+                <section className="dxsec">
+                  <h3>ピッチ</h3>
+                  <div className="dxseg">
+                    {(["half", "full", "fullh", "blank"] as PitchType[]).map((p) => (
                       <button
-                        key={s}
-                        className={(doc.discSize ?? "L") === s ? "on" : ""}
-                        onClick={() => drill.setDiscSize(s)}
+                        key={p}
+                        className={doc.pitchType === p ? "on" : ""}
+                        onClick={() => drill.setPitchType(p)}
                       >
-                        {DISC_LABEL[s]}
+                        {PITCH_LABEL[p]}
                       </button>
                     ))}
                   </div>
-                </div>
-              </section>
+                  <div className="dxrow">
+                    <span className="dxlbl">丸の大きさ</span>
+                    <div className="dxseg sm">
+                      {(["L", "M", "S"] as DiscSize[]).map((s) => (
+                        <button
+                          key={s}
+                          className={(doc.discSize ?? "L") === s ? "on" : ""}
+                          onClick={() => drill.setDiscSize(s)}
+                        >
+                          {DISC_LABEL[s]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
 
-              <section className="dxsec">
-                <h3>
-                  アイテム<span className="dxhint">選んでピッチをタップ</span>
-                </h3>
-                <div className="dxpal">
-                  {ITEM_TOOLS.map((k) => (
-                    <button
-                      key={k}
-                      className={tool === k ? "on" : ""}
-                      onClick={() => drill.setTool(tool === k ? null : k)}
-                    >
-                      <ItemPreview kind={k} />
-                      {ITEM_LABEL[k]}
-                    </button>
-                  ))}
-                </div>
-              </section>
+                <section className="dxsec">
+                  <h3>
+                    アイテム<span className="dxhint">選んでピッチをタップ</span>
+                  </h3>
+                  <div className="dxpal">
+                    {ITEM_TOOLS.map((k) => (
+                      <button
+                        key={k}
+                        className={tool === k ? "on" : ""}
+                        onClick={() => drill.setTool(tool === k ? null : k)}
+                      >
+                        <ItemPreview kind={k} />
+                        {ITEM_LABEL[k]}
+                      </button>
+                    ))}
+                  </div>
+                </section>
 
-              <section className="dxsec">
-                <h3>
-                  動線<span className="dxhint">選んでピッチをなぞる</span>
-                </h3>
-                <div className="dxpal lines">
-                  {LINE_TOOLS.map((k) => (
-                    <button
-                      key={k}
-                      className={tool === k ? "on" : ""}
-                      onClick={() => drill.setTool(tool === k ? null : k)}
-                    >
-                      <LinePreview kind={k} />
-                      {LINE_LABEL[k].replace(/（.+）/, "")}
-                    </button>
-                  ))}
-                </div>
-              </section>
+                <section className="dxsec">
+                  <h3>
+                    動線<span className="dxhint">選んでピッチをなぞる</span>
+                  </h3>
+                  <div className="dxpal lines">
+                    {LINE_TOOLS.map((k) => (
+                      <button
+                        key={k}
+                        className={tool === k ? "on" : ""}
+                        onClick={() => drill.setTool(tool === k ? null : k)}
+                      >
+                        <LinePreview kind={k} />
+                        {LINE_LABEL[k].replace(/（.+）/, "")}
+                      </button>
+                    ))}
+                  </div>
+                </section>
 
-              <label className="dxlock">
-                <input
-                  type="checkbox"
-                  checked={stampLock}
-                  onChange={(e) => drill.setStampLock(e.target.checked)}
-                />
-                連続して配置する
-              </label>
+                <label className="dxlock">
+                  <input
+                    type="checkbox"
+                    checked={stampLock}
+                    onChange={(e) => drill.setStampLock(e.target.checked)}
+                  />
+                  連続して配置する
+                </label>
 
-              <button className="dxclear" onClick={confirmClear}>
-                <IconTrash /> 全消去
-              </button>
-            </>
-          )}
-        </aside>
-      </div>
+                <button className="dxclear" onClick={confirmClear}>
+                  <IconTrash /> 全消去
+                </button>
+              </>
+            )}
+          </aside>
+        </div>
+      )}
 
       {/* sheets（モバイルのみ。PCは.dxsideのパネルに出すためシート自体(.scrim/.sheet)を描画しない） */}
       {!pc && (

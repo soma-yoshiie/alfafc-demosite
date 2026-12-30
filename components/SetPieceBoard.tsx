@@ -6,12 +6,13 @@
  * CSS の並べ方だけ変えて出す（PC は右の列に、切り替えと操作）。
  */
 import { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { useBoard } from "./BoardProvider";
 import type { SheetType } from "./BoardProvider";
 import Header from "./Header";
 import { SaveBody, ShareBody } from "./SheetManager";
 import { Sheet } from "./team/Sheet";
+import Guard3D, { NoViewer } from "./setpiece/Guard3D";
+import SetPiece3D from "./setpiece/Lazy3D";
 import SpField from "./setpiece/SpField";
 import SpFullPlay from "./setpiece/SpFullPlay";
 import SpStrip from "./setpiece/SpStrip";
@@ -23,16 +24,6 @@ import { IconChat, IconExpand } from "./icons";
 import type { CameraPresetId } from "@/lib/setPiece3d";
 import { toLayoutKind, type PlacingRequest } from "@/lib/setPieceLayouts";
 import type { Point, SetPieceMeta } from "@/lib/types";
-
-/** 3D 表示。three.js を含む重い部品なので、「3D」を押したときに初めて読み込む（ほかの画面のバンドルにも混ざらない） */
-const SetPiece3D = dynamic(() => import("./SetPiece3D"), {
-  ssr: false,
-  loading: () => (
-    <div className="pitchwrap sp3dwrap">
-      <div className="pitch sp3dpitch sp3dloading">3Dビューを読み込み中…</div>
-    </div>
-  ),
-});
 
 /** PC(min-width:1024px)判定。TacticsBoard.tsx usePc() と同じ値・同じ手法 */
 const PC_MQ = "(min-width: 1024px)";
@@ -219,7 +210,9 @@ export default function SetPieceBoard() {
         </div>
         <div className="spstage">
           {stage === "view3d" ? (
-            <SetPiece3D preset={preset} resetNonce={resetNonce} onReset={() => pickPreset("overhead")} follow={follow} celebration={celebration} onGoal={setScored} kick={kick} kicker={flow.w.poses[kick.step]?.holder ?? null} helpOpen={helpOpen && !pc} onCloseHelp={() => setHelpOpen(false)} />
+            <Guard3D of={[st]} fallback={<NoViewer>3D を表示できませんでした。ページを読み込み直すか、「動き」の段で、同じ動きを上から見てください。</NoViewer>}>
+              <SetPiece3D preset={preset} resetNonce={resetNonce} onReset={() => pickPreset("overhead")} follow={follow} celebration={celebration} onGoal={setScored} kick={kick} kicker={flow.w.poses[kick.step]?.holder ?? null} helpOpen={helpOpen && !pc} onCloseHelp={() => setHelpOpen(false)} />
+            </Guard3D>
           ) : (
             <SpField flow={flow} carry={carry} stage={stage} canEdit={canEdit} moveMode={moveMode} whole={whole === st.setPiece} onWhole={() => setWhole(st.setPiece)} placing={placing} onPlace={place} />
           )}

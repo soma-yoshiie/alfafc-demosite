@@ -59,6 +59,8 @@ export interface PlanActor {
    * （既定の配置の蹴る人は、ボールの 3m ほど後ろに描いてあるので、寄せる。前からある文書では、もっと遠い）
    */
   placed?: boolean;
+  /** 味方が運んでいる間も、付いて走らない（練習メニュー。走る人には、線が引いてある） */
+  stays?: boolean;
 }
 
 export interface PlanBall {
@@ -101,7 +103,7 @@ export interface PlanSituation {
   netDepth?: number;
   /** 壁とみなす隣どうしの間隔（m）。仕様は 1.3。盤面の見やすさのために離して置く配置には大きめを渡す */
   wallGap?: number;
-  /** セットプレーで蹴る側。分かれば、最初に蹴る人はこの側から選ぶ */
+  /** だれも持っていないボールを、始めに蹴る側。分かれば、この側のいちばん近い人が、走ってきて蹴る */
   takerSide?: "own" | "opp";
 }
 
@@ -118,6 +120,25 @@ export interface PlanInput {
   holder?: string | null;
   /** 点が入ったあとに、喜ぶ・悔しがる動きを付けるか（無ければ付ける） */
   celebration?: boolean;
+  /**
+   * 途中から、置いてある別のボールに替わる所（練習メニュー）。at の順に並べる。x・z = 替わったあとの球の所、
+   * holder = それを持っている人（いなければ、だれかが蹴るまで置いてある）。それまでの球は、もう動かさない（残して描くのは呼ぶ側）
+   */
+  swaps?: BallSwap[];
+  /**
+   * だれも持っていないボールを、始めに蹴る人（戦術ボード）。無ければ、situation.takerSide の側の、いちばん近い人が蹴る。
+   * pos = 離れた所から来て蹴る人の、蹴るまでにいる所（そのときの actors の pos は、蹴る所から続く）
+   */
+  opener?: { id: string; pos?: (t: number, out: Vec2) => void };
+  /** 時刻 0 より前に、動き始める秒。無ければ MAX_LEAD_IN_S まで */
+  lead?: number;
+}
+
+export interface BallSwap {
+  at: number;
+  holder: string | null;
+  x: number;
+  z: number;
 }
 
 export interface SampleLayer {
@@ -244,6 +265,8 @@ const MAX_LEAD_IN_S = 2.1;
 const AIM_S = 0.45;
 /** 置き直したキッカーが、遠くから走ってくるときの上限 */
 const MAX_RUN_UP_S = 3.2;
+/** 遠くから、置いてあるボールの所へ来る人の、始めから終わりまでの平均の速さの限り（m/s） */
+const COME_MPS = 5.2;
 const MAX_OFFSET_M = 3.5;
 /** セットプレーのキッカーは、盤面ではボールの後ろに置かれる（setPieceLayouts.ts では 3m ほど。前からある文書では 6〜11m） */
 const MAX_TAKER_OFFSET_M = 18;
@@ -287,6 +310,8 @@ const PASS_BY_M = 0.46;
 const PASS_BY_ACC = 9;
 /** 動作のあと、盤面の位置へ戻る速さ（平均。m/s）と、戻り始めの加速の限り（m/s²）。盤面の動きに足されるので、ゆっくり */
 const BACK_MPS = 1.4;
+/** 次のボールがある練習で、止めた・跳んだキーパーが、起き始める・立って、始めの所へ戻り始めるまで（触れてからの秒） */
+const NEXT_SAVE_S = { up: 1.1, go: 1.5 };
 const BACK_ACC = 4.5;
 /** 盤面の走りが、動作の終わる所で折り返しているとき、折り返しと見る加速（m/s²）と、折り返し終わるまで（コマ） */
 const BACK_TURN_ACC = 9;
@@ -939,6 +964,8 @@ export interface MotionPlan {
   goalAt: number | null;
   /** 点が入ったあとに、喜ぶ・悔しがる（人と観客） */
   celebration: boolean;
+  /** 喜ぶ輪の真ん中になる人（決めた人）。喜ばなければ null */
+  hero: string | null;
   frames: number;
 }
 
@@ -1077,18 +1104,24 @@ export function planMotion(input: PlanInput): MotionPlan {
   const { clips, situation: sit } = input;
   /** 描いた走りが全部終わる時刻（蹴るのを待たせた人が、最後に走り終わるのがそれより後なら、延びる） */
   let total = input.still;
+  /** いちばん早く動き出す時刻（0 より前の秒） */
+  const earliest = Math.max(MAX_LEAD_IN_S, input.lead ?? 0);
   const actorById = new Map(input.actors.map((a) => [a.id, a]));
   const posOf = new Map(input.actors.map((a) => [a.id, actorFn(a)]));
   const balls = input.balls
     .map((b, index) => ({ ...b, index }))
     .filter((b) => b.dur > 0)
     .sort((a, b) => a.start - b.start);
+  /** i 番目に蹴る球の前に、別のボールに替わる所（最後の球のあとは i = balls.length） */
+  const swapsAt = (i: number): BallSwap[] =>
+    (input.swaps ?? []).filter((s) => (i === balls.length || s.at <= balls[i].start + 1e-6) && (i === 0 || s.at > input.balls[balls[i - 1].index].start + 1e-6));
+  const swapped = balls.map((_, i) => swapsAt(i));
   const atOf = new Map<PlanBall, (p: number, out: Vec3) => void>(balls.map((b) => [b, ballFn(b)]));
   const tmp: Vec2 = { x: 0, z: 0 };
   const tmp3: Vec3 = { x: 0, y: BALL_R, z: 0 };
   const where = (id: string, t: number): Vec2 => {
     // 受ける所へ寄る人は、時刻 0 より前から動き出す（timeline.ts の REACH_EARLY_S）
-    posOf.get(id)!(clamp(t, -MAX_LEAD_IN_S, total), tmp);
+    posOf.get(id)!(clamp(t, -earliest, total), tmp);
     return { x: tmp.x, z: tmp.z };
   };
   /**
@@ -1261,7 +1294,7 @@ export function planMotion(input: PlanInput): MotionPlan {
   };
 
   /** キーパーが止めたボールは、次に動くまで手の中に置く（動きは最後の姿のまま待つ） */
-  const keepBall = (a: PlanAction, next: PlanBall | undefined) => {
+  const keepBall = (a: PlanAction, next: { start: number } | undefined) => {
     a.hold = true;
     // 次に蹴るときはその 1 秒前から、歩き出すときはその前に、足元へ下ろす
     const to = Math.min(next ? next.start - 1 : Infinity, leaveAt(a.actorId, a.contact));
@@ -1394,6 +1427,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     return from && most - wait > PUT_OFF_S ? wait + putOff(from, b, go, most - wait, least - wait, dry) : wait;
   };
   for (const [i, b] of balls.entries()) {
+    for (const s of swapped[i]) [kicks, got] = [s.holder, s.at];
     const from = kicks ?? nearest(b.from, b.start);
     byWhom.push({ from, got });
     const spare = b.flight ? b.dur - b.flight : 0;
@@ -1424,7 +1458,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     const gap = balls[i + 1].start - b.start - b.dur;
     const high = b.trajectory === "lofted";
     if (gap < 0.03 || gap > ONE_TOUCH_S[high ? "head" : "foot"] + (i ? 0 : OPENER_S) || !b.flight || !b.toId || byWhom[i + 1].from !== b.toId || (high && actorById.get(b.toId)?.keeper)) continue;
-    if (balls[i + 1].set || len(balls[i + 1].from.x - b.to.x, balls[i + 1].from.z - b.to.z) > LEAVE_M) continue;
+    if (balls[i + 1].set || swapped[i + 1].length || len(balls[i + 1].from.x - b.to.x, balls[i + 1].from.z - b.to.z) > LEAVE_M) continue;
     const { from, got } = byWhom[i];
     const wait = spareOf(from, b, gap, 0);
     if (from && wait > 0.05) slowInto(from, b.start, wait, got, yawTo(b.from.x, b.from.z, b.to.x, b.to.z), b.back);
@@ -1442,10 +1476,17 @@ export function planMotion(input: PlanInput): MotionPlan {
   for (let i = 1; i < balls.length; i++) {
     const [p, b] = [balls[i - 1], balls[i]];
     const gap = b.start - p.start - p.dur;
-    if (gap <= ONE_TOUCH_S.foot || gap > HURRY_S || p.trajectory === "lofted" || !p.flight || !b.flight || byWhom[i].from !== p.toId || len(b.from.x - p.to.x, b.from.z - p.to.z) > LEAVE_M) continue;
+    if (gap <= ONE_TOUCH_S.foot || gap > HURRY_S || swapped[i].length || p.trajectory === "lofted" || !p.flight || !b.flight || byWhom[i].from !== p.toId || len(b.from.x - p.to.x, b.from.z - p.to.z) > LEAVE_M) continue;
     const early = gap - ONE_TOUCH_S.foot + 1e-3;
     b.start -= early;
     b.dur += early;
+  }
+
+  /* 離れた所から来て、始めに蹴る人は、蹴るまで、盤面で立っている所にいる（助走は、そこから。蹴ったあとは、ボールの所から続ける） */
+  const starter = input.opener && balls.length && !owner && actorById.has(input.opener.id) ? input.opener : null;
+  if (starter?.pos) {
+    const [until, base, at] = [starter.pos, posOf.get(starter.id)!, balls[0].start - 2.5 * DT];
+    posOf.set(starter.id, (t, out) => (t < at ? until : base)(t, out));
   }
 
   /* 壁：FK で、ボールとゴールの間に並んだ守備側（ほどける時刻は、1 本目を蹴る時刻から決める。上で待たせたあとの時刻で） */
@@ -1649,10 +1690,21 @@ export function planMotion(input: PlanInput): MotionPlan {
     pins.push({ start: -Infinity, end: until, x: at.x, z: at.z, fx: at.x, fz: at.z, roll: 0 });
     return at;
   };
+  /** ここから、置いてある別のボール。それまでの球は、持っている人の足元か、止まった所まで */
+  const swap = (s: BallSwap, until: number) => {
+    possess(s.at, null);
+    for (const h of holds) h.to = Math.min(h.to, Math.max(h.from + 0.1, s.at - (h.out ?? 0)));
+    owner = s.holder && actorById.has(s.holder) ? s.holder : null;
+    rest = { x: s.x, z: s.z };
+    since = touched = s.at;
+    [take, rolled] = [null, null];
+    pins.push({ start: s.at, end: until, x: s.x, z: s.z, fx: s.x, fz: s.z, roll: 0 });
+  };
   /** 浮き球をそのまま頭で打つボールと、打つ人（蹴る動きは付けない） */
   const headed = new Map<number, string>();
 
   balls.forEach((b, i) => {
+    swapped[i].forEach((s, k) => swap(s, swapped[i][k + 1]?.at ?? b.start));
     /* 蹴り出す所：盤面の線の始まりではなく、いまボールがある所 */
     const line = ballPoint(b, 0);
     const hook = owner && b.kind !== "dribble" && !headed.has(i) ? hookOf(owner, b) : null;
@@ -1673,7 +1725,10 @@ export function planMotion(input: PlanInput): MotionPlan {
       // つま先が 1.5m より中に入る球は、線から投げる球ではないので、動かさない
       if (inner < 1.5) shiftOf.set(b, { x: old.x + side * (inner - THROW_LINE_M), z: old.z });
     }
-    const next = balls[i + 1];
+    const swapTo = (i + 1 < balls.length ? swapped[i + 1] : swapsAt(balls.length))[0] as BallSwap | undefined;
+    const next = swapTo ? undefined : balls[i + 1];
+    /** この球が、着いたあともある所までの時刻 */
+    const until = swapTo?.at ?? next?.start ?? Infinity;
     // 着く前に次が始まるときは、そこまでで次に渡す
     const reach1 = next ? clamp((next.start - b.start) / b.dur, 0, 1) : 1;
     const lands = b.start + b.dur * reach1;
@@ -1689,12 +1744,12 @@ export function planMotion(input: PlanInput): MotionPlan {
     const kicker =
       headed.has(i) || b.kind === "dribble"
         ? null
-        : // セットプレーの 1 本目は蹴る側から（配置のキッカーは助走の分だけ後ろにいる）
-          owner ?? (taker ? nearest(from, b.start - 0.05, b.toId, sit.takerSide, TAKER_RANGE_M) : nearest(from, b.start - 0.05, b.toId));
+        : // 置いてあるボールの 1 本目は蹴る側から（配置のキッカーは助走の分だけ後ろにいる）
+          owner ?? (taker ? starter?.id ?? nearest(from, b.start - 0.05, b.toId, sit.takerSide, TAKER_RANGE_M) : nearest(from, b.start - 0.05, b.toId));
     if (kicker) {
       takers.set(kicker, Math.min(takers.get(kicker) ?? Infinity, b.start));
       // 前のボールがこの人へ来ると分かってから、蹴る所へ寄る
-      const known = !owner || !i ? -Infinity : take ? Math.max(since, Math.min(since + 0.3, b.start - SNAP_S)) : balls[i - 1].start - (i > 1 ? EXPECT_S : 0.6);
+      const known = !owner || !i ? -Infinity : swapped[i].length ? since : take ? Math.max(since, Math.min(since + 0.3, b.start - SNAP_S)) : balls[i - 1].start - (i > 1 ? EXPECT_S : 0.6);
       if (isThrow) {
         const use = pickClip(clips, "throw_in");
         const by = (use && clips.get(use)!.meta.ball?.[1]) || 2.0;
@@ -1859,7 +1914,7 @@ export function planMotion(input: PlanInput): MotionPlan {
           }
           if (!dive) {
             caught = { x: q.x, z: q.z, at: a.contact };
-            keepBall(a, next);
+            keepBall(a, next ?? (swapTo && { start: swapTo.at }));
             // 手の高さへ届くように、ボールの道すじを上げ下げする（重力で落ちる分は、捕る時刻までの山として airY が足す）
             if (by !== undefined) lifts.push({ type: "rise", start: b.start, dur: b.dur * u, height: by - q.y - (fall ? fall.height * (1 - u) : 0) });
           }
@@ -1922,7 +1977,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     /** 着いた瞬間に触れられる人か */
     const ready = !!r && distTo(arrive, end) <= (sure ? legs(arrive) : aerial ? Math.min(MAX_OFFSET_M, legs(arrive)) : 0.8);
     /** 受けたあとも、この人がボールを持つ（自分で蹴る・運ぶ） */
-    const keeps = sure && (nextBy === receiver || leaveAt(receiver!, arrive) < Math.min(next?.start ?? Infinity, total));
+    const keeps = sure && (nextBy === receiver || leaveAt(receiver!, arrive) < Math.min(until, total));
     /** キーパーは手で捕る。味方が足で出した球・投げ入れた球と、エリアの外では、手で触れない決まりなので、足で止める（頭で返した球は、捕ってよい） */
     const hands = !!r?.keeper && !oneTouch && (rival || headed.has(i)) && inBox(r, end);
     /** 頭（キーパーは手）で合わせる：そのまま蹴り返すとき・はね返すとき・ゴール前の最後のボール */
@@ -1950,15 +2005,15 @@ export function planMotion(input: PlanInput): MotionPlan {
       const side = sit.goalW / 2 - 0.3;
       stay = { x: clamp(end.x + clamp(run, -1, 1) * depth, -side, side), z: gz + Math.sign(gz) * depth };
       stayRoll = clamp((2 * depth) / Math.max(1, inSpeed), 0.12, NET_ROLL_S);
-      if (!receiver) loose.push({ at: arrive, until: next?.start ?? Infinity, goal: gz, out: false });
+      if (!receiver) loose.push({ at: arrive, until, goal: gz, out: false });
     } else if (missed && !receiver) {
       // 枠を外れたボールは、線の外へ抜ける
       stay = { x: end.x + inX * 3, z: end.z + inZ * 3 };
       stayRoll = 0.6;
-      loose.push({ at: arrive, until: next?.start ?? Infinity, goal: gz, out: true });
+      loose.push({ at: arrive, until, goal: gz, out: true });
     } else if (!caught && !ready && !oneTouch && reach1 === 1) {
       // 受ける人がいないボール：転がって止まる。浮き球は、弾んで少し先で止まる
-      const room = (next?.start ?? Infinity) - arrive;
+      const room = until - arrive;
       if (!aerial) rolling.add(b);
       else if (room > 0.4) {
         stayRoll = Math.min(1.7, room - 0.05);
@@ -2036,7 +2091,7 @@ export function planMotion(input: PlanInput): MotionPlan {
           }
           const height = Math.max(0, by - end.y);
           lifts.push({ type: "rise", start: b.start, dur: arrive - b.start, height });
-          if (hands) keepBall(a, next);
+          if (hands) keepBall(a, next ?? (swapTo && { start: swapTo.at }));
           else if (oneTouch) {
             headed.set(i + 1, receiver);
             lifts.push({ type: "fall", start: next.start, dur: next.dur, height });
@@ -2044,12 +2099,12 @@ export function planMotion(input: PlanInput): MotionPlan {
             // 頭に当てたボールは、合わせた向きへ落ちて弾む
             if (!hit) out = yaw;
             stay = beyond(Math.sin(out), Math.cos(out), rival ? 7 : 5.5);
-            stayRoll = Math.min(clamp(len(stay.x - end.x, stay.z - end.z) * 0.3, 0.7, 2), Math.max(0.3, (next?.start ?? Infinity) - arrive - 0.05));
+            stayRoll = Math.min(clamp(len(stay.x - end.x, stay.z - end.z) * 0.3, 0.7, 2), Math.max(0.3, until - arrive - 0.05));
             away = true;
-            lifts.push({ type: "drop", start: arrive, dur: (next?.start ?? Infinity) - arrive, height });
+            lifts.push({ type: "drop", start: arrive, dur: until - arrive, height });
             // 止まるまでの間があれば、重力と弾みのとおりに飛ばす（着く所は、ほぼ同じ）
             const far = len(stay.x - end.x, stay.z - end.z);
-            const off = headOff(arrive, next?.start ?? Infinity, { x: end.x, y: by, z: end.z }, Math.sin(out), Math.cos(out), rival ? 2.4 : -1.2, far);
+            const off = headOff(arrive, until, { x: end.x, y: by, z: end.z }, Math.sin(out), Math.cos(out), rival ? 2.4 : -1.2, far);
             if (off) {
               free.push(off);
               const n = off.at.length;
@@ -2087,12 +2142,12 @@ export function planMotion(input: PlanInput): MotionPlan {
           // 体がボールの右にあるときは、ボールは左側
           const name = scoops ? "gk_scoop" : lx < -0.4 ? "trap_l" : "trap_r";
           const a = add(receiver, name, contactTime, { x: spot.x, y: BALL_R, z: spot.z }, yaw, 3, { seen: sure ? expect : seen, sure });
-          if (a && scoops) keepBall(a, next);
+          if (a && scoops) keepBall(a, next ?? (swapTo && { start: swapTo.at }));
           else if (a?.clip.startsWith("trap")) {
             // 引いた足と一緒に少し下がって、向いた方へ転がる。自分ですぐ運ぶなら、走り出すまでに止まる
             const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
             const go = keeps ? leaveAt(receiver, contactTime) : Infinity;
-            const dur = go < (next?.start ?? Infinity) ? clamp(go - 0.25 - contactTime - TRAP.backS, 0.3, TRAP.rollS) : TRAP.rollS;
+            const dur = go < until ? clamp(go - 0.25 - contactTime - TRAP.backS, 0.3, TRAP.rollS) : TRAP.rollS;
             const line = beyond(fx, fz, (TRAP.roll * dur) / TRAP.rollS);
             const far = len(line.x - end.x, line.z - end.z);
             const from = { x: spot.x - fx * TRAP.back, z: spot.z - fz * TRAP.back };
@@ -2102,7 +2157,7 @@ export function planMotion(input: PlanInput): MotionPlan {
       }
     }
     const landed: Vec2 = caught ?? end;
-    const pin: BallPin = { start: caught?.at ?? arrive, end: next?.start ?? Infinity, x: stay.x, z: stay.z, fx: landed.x, fz: landed.z, roll: stayRoll };
+    const pin: BallPin = { start: caught?.at ?? arrive, end: until, x: stay.x, z: stay.z, fx: landed.x, fz: landed.z, roll: stayRoll };
     pins.push(pin);
     rolled = null;
     let settled = arrive + stayRoll;
@@ -2127,7 +2182,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     /* 次に持つ人 */
     owner = caught ? savedBy : sure && !away ? receiver : null;
     rest = missed ? null : stay;
-    touched = caught?.at ?? Math.max(arrive, owner ? Math.min(contactTime, next?.start ?? Infinity) : arrive);
+    touched = caught?.at ?? Math.max(arrive, owner ? Math.min(contactTime, until) : arrive);
     since = Math.max(touched, settled);
 
     // 競り合い：頭の高さで合わせる浮き球の、落ちる所の近くにいる相手が、寄って一緒に跳ぶ（足で止める球には跳ばない）
@@ -2196,6 +2251,7 @@ export function planMotion(input: PlanInput): MotionPlan {
       for (const u of leaps) if (leaps.some((o) => (o.ax - u.ax) * fx + (o.az - u.az) * fz < 0 && len(o.ax - u.ax, o.az - u.az) < RIVAL_BACK_M)) u.clip = u.clip.replace("_late_b", "_late");
     }
   });
+  swapsAt(balls.length).forEach((s, k, all) => swap(s, all[k + 1]?.at ?? Infinity));
   possess(Infinity, null);
   /** 線の終わりの速さのまま、重力で落ちる・網に当たる */
   const flyOn = (l: (typeof loose)[number], lying?: Lying): FreeBall => {
@@ -2356,12 +2412,14 @@ export function planMotion(input: PlanInput): MotionPlan {
   /* ---------- 2. 1 人の中の重なりと、時間の範囲 ---------- */
   const mineOf = new Map<string, PlanAction[]>();
   /** 動作のあと、盤面の位置へ戻り始める時刻と、かける時間。その人が盤面で動き出すまでは、その場に残る */
-  const backOf = new Map<PlanAction, { from: number; dur: number; most: number }>();
+  const backOf = new Map<PlanAction, { from: number; dur: number; most: number; up?: number }>();
   let lead = 0;
   /** 置き直したキッカーが、ボールまで来るのに要る時間 */
   let runUp = 0;
   /** ボールの後ろに立たせず、盤面の場所から来る人 */
   const comes = (a: PlanAction) => a.taker && a.clip !== "throw_in" && !!actorById.get(a.actorId)!.placed;
+  /** 蹴る瞬間に、盤面で立っている所からボールの所へ移る人（input.opener）の、その蹴る動き */
+  const jumps = (a: PlanAction) => a.taker && !!starter?.pos && a.actorId === starter.id;
   let end = total;
   for (const actor of input.actors) {
     const mine = actions.filter((a) => a.actorId === actor.id).sort((a, b) => a.contact - b.contact);
@@ -2381,12 +2439,22 @@ export function planMotion(input: PlanInput): MotionPlan {
       lead = Math.max(lead, aims - a.zero);
       const go = leaveAt(actor.id, a.contact);
       const p = where(actor.id, a.contact);
-      if (comes(a)) runUp = Math.min(MAX_RUN_UP_S, 0.5 + len(a.ax - p.x, a.az - p.z) / 3.4) + aims;
+      const home = jumps(a) ? where(actor.id, a.contact - 0.05) : p;
+      if (comes(a)) {
+        const way = len(a.ax - home.x, a.az - home.z);
+        // 盤面で立っている所から来る人は、遠ければ、走れる速さで着くだけの間をとる。始めのキックが先のことなら、その前の時間のうちに来る
+        const [most, ahead] = jumps(a) ? [Math.max(MAX_RUN_UP_S, way / COME_MPS), Math.max(0, a.contact)] : [MAX_RUN_UP_S, 0];
+        runUp = Math.max(0, Math.min(most, 0.5 + way / 3.4) + aims - ahead);
+      }
       // 投げ終わる・着地する・起き上がる・蹴った足を振り終わるまでは、その場にいる
       const free =
         a.clip === "throw_in" ? a.end - 0.15 : a.contact + (a.hold ? 0.5 : /^(header|jump|wall_jump)/.test(a.clip) ? 0.35 : a.priority === 4 ? FOLLOW_S : 0);
       let from = go < Infinity ? Math.max(go, free) : Infinity;
       let room = go < Infinity ? stopAt(actor.id, go) - from + 0.5 : 0;
+      // 続けて打つ練習のキーパーは、次のボールまでに、起きて、始めに立っていた所へ戻る
+      const nextBall = actor.keeper && a.priority === 5 && go === Infinity ? input.swaps?.find((s) => s.at > a.contact)?.at : undefined;
+      const again = nextBall !== undefined && !(body[k + 1]?.contact < nextBall);
+      if (again) [from, room] = [a.contact + NEXT_SAVE_S.go, body[k + 1] ? body[k + 1].zero - a.contact - NEXT_SAVE_S.go - 0.2 : 0];
       const far = len(a.ax - p.x, a.az - p.z);
       // 走りながら次のボールを受けるなら、それが着くまでに戻っておく（投げた人・蹴った人へ返すボール）
       const fed = runs.find((r) => r.take && r.id === actor.id && r.take.flight.end > a.contact)?.take?.flight.end ?? Infinity;
@@ -2396,7 +2464,7 @@ export function planMotion(input: PlanInput): MotionPlan {
         if (early < from && fed - early > 0.5) [from, room] = [early, fed - early];
       }
       const dur = clamp(far / BACK_MPS, Math.min(RETURN_S, Math.max(0.5, room)), Math.max(RETURN_S, room));
-      backOf.set(a, { from, dur, most: Math.max(dur, room) });
+      backOf.set(a, { from, dur, most: Math.max(dur, room), up: again ? a.contact + NEXT_SAVE_S.up : undefined });
       if (from < Infinity && k === body.length - 1) end = Math.max(end, from + dur + 0.2);
     });
     // 盤面の終わりまで走っている人が、止まって立つまで
@@ -2407,13 +2475,13 @@ export function planMotion(input: PlanInput): MotionPlan {
   // 時刻 0 より前から動き出す人は、動き出す所から見せる
   for (const { id } of input.actors) {
     const to = where(id, 0);
-    for (let t = MAX_LEAD_IN_S - 0.3; t > lead; t -= 0.05) {
+    for (let t = earliest - 0.3; t > lead; t -= 0.05) {
       const p = where(id, -t);
       const q = where(id, -t - 0.05);
       if (len(p.x - q.x, p.z - q.z) > 0.01 && len(to.x - p.x, to.z - p.z) > 0.15) lead = t + 0.3;
     }
   }
-  const leadIn = Math.max(Math.min(MAX_LEAD_IN_S, lead), runUp);
+  const leadIn = Math.max(Math.min(earliest, lead), runUp);
   for (const p of pins) if (p.roll) end = Math.max(end, p.start + p.roll);
   // 入った・止められたあとの、みなの様子まで見せる
   if (last) end = Math.max(end, last.at + (last.result !== "goal" ? AFTER_SHOT_S : joyful ? AFTER_GOAL_S : AFTER_QUIET_S));
@@ -2522,7 +2590,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     const fn = posOf.get(id)!;
     const off = loosen.get(id);
     for (let i = 0; i < frames; i++) {
-      fn(clamp(timeOf(i), -MAX_LEAD_IN_S, total), tmp);
+      fn(clamp(timeOf(i), -earliest, total), tmp);
       const w = off ? smooth((timeOf(i) - off.at) / Math.max(0.8, len(off.dx, off.dz) / 0.7)) : 0;
       dataX[i] = tmp.x + (w ? off!.dx * w : 0);
       dataZ[i] = tmp.z + (w ? off!.dz * w : 0);
@@ -2708,7 +2776,7 @@ export function planMotion(input: PlanInput): MotionPlan {
         run: () => {
           const by = actions.find((a) => a.ball && !a.upper && Math.abs(a.contact - f.start) < 0.02);
           const side = by && actorById.get(by.actorId)?.side;
-          const b = balls[f.index];
+          const b = balls.find((q) => q.index === f.index)!;
           if (side) jab({ side, start: f.start, end: f.end, goal: b.kind === "shot" || b.toGoal ? ballPoint(b, 1) : null }, n, people, field, low, (p, from) => calm(p.id, timeOf(from)) <= timeOf(from));
         },
       })),
@@ -2720,7 +2788,10 @@ export function planMotion(input: PlanInput): MotionPlan {
           const { x, z } = places.get(r.id)!;
           const to = Math.min(r.end, total);
           const engaged = (id: string) => (pressing.get(id) ?? []).some((s) => timeOf(s.to) > r.go + 0.3 && timeOf(s.from) < r.end);
-          const along = haul({ side, from: r.go, go: Math.max(-leadIn, r.go), to, x, z, goalZ: targetOf(side, z[frameOf(to)]) }, n, people, field, low, (p) => spare(p.id, r.go), (p) => !!actorById.get(p.id)!.keeper || engaged(p.id));
+          const along = haul({ side, from: r.go, go: Math.max(-leadIn, r.go), to, x, z, goalZ: targetOf(side, z[frameOf(to)]) }, n, people, field, low, (p) => spare(p.id, r.go), (p) => {
+            const a = actorById.get(p.id)!;
+            return a.keeper || (!!a.stays && a.side === side) || engaged(p.id);
+          });
           // 進む方を向いて、ボールの方へ体を開く
           for (const { who, from, to } of along) hauls.push({ id: who.id, from: timeOf(from), to: timeOf(to) + 0.6 });
         },
@@ -2847,7 +2918,7 @@ export function planMotion(input: PlanInput): MotionPlan {
       if (a.hold && back) {
         // 最後の姿のまま待つ。盤面でその人が動き出したら起き上がる
         blend = HOLD_OUT_S;
-        a.outStart = back.from;
+        a.outStart = back.up ?? back.from;
       } else {
         const kickOut = a.priority === 4 ? KICK_OUT_S[a.clip.slice(0, -2)] : undefined;
         if (kickOut !== undefined) {
@@ -3049,7 +3120,7 @@ export function planMotion(input: PlanInput): MotionPlan {
         };
         /** 盤面の走りの、いちばん速いところ。これより遅く寄れても、得にはしない（描いた走りより早く、そろそろと寄らない） */
         let drawn = 0;
-        for (let i = frameOf(Math.max(open, a.contact - RUN_BACK_S)) + 6; i <= ic; i += 3) drawn = Math.max(drawn, len(x[i] - x[i - 6], z[i] - z[i - 6]) / (6 * DT));
+        if (!jumps(a)) for (let i = frameOf(Math.max(open, a.contact - RUN_BACK_S)) + 6; i <= ic; i += 3) drawn = Math.max(drawn, len(x[i] - x[i - 6], z[i] - z[i - 6]) / (6 * DT));
         /** 出だしと終わりの加速（つなぐ相手の速さに、どれだけ急に合わせるか） */
         const joltOf = (at: number, o: number[], p: number[] | null): number => {
           const [s0, s1, e0, e1] = p ? [p[2], p[3], o[6], o[7]] : [0, 0, o[2], o[3]];
@@ -4184,6 +4255,7 @@ export function planMotion(input: PlanInput): MotionPlan {
     walls,
     goalAt: last?.result === "goal" ? last.at : null,
     celebration: joyful,
+    hero: joyful ? last.by : null,
     frames,
   };
 }

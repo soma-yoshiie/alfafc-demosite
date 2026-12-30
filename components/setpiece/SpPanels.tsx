@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 import { useBoard } from "../BoardProvider";
 import PenControls from "../PenControls";
 import ShapesBar from "../ShapesBar";
-import Sp3dHelp from "./Sp3dHelp";
-import { IconBook, IconCheer, IconCurvedArrow, IconExpand, IconRotate, IconTarget, IconTrash } from "../icons";
-import { CAMERA_PRESET_LABEL, CAMERA_PRESET_ORDER, type CameraPresetId } from "@/lib/setPiece3d";
+import Seg from "./Seg";
+import CameraPanel, { CheerButton, type ViewPanelProps } from "./ViewPanel";
+import { IconCurvedArrow, IconExpand, IconTrash } from "../icons";
+import { CAMERA_PRESET_ORDER } from "@/lib/setPiece3d";
 import { LAYOUT_KIND_ORDER, toLayoutKind, type LayoutKind, type PlacingRequest } from "@/lib/setPieceLayouts";
 import { sceneWho, whoName } from "@/lib/sp2d/labels";
 import { editBall, editRun, HEIGHTS, heightLabels, PACE, paceId, sceneName, swapKind, type PaceId } from "@/lib/spFlow";
@@ -15,19 +16,6 @@ import { addActs } from "@/lib/spWords";
 import { sceneClient } from "@/lib/tacticsScene";
 import type { Kick } from "./useKick";
 import type { SpFlow } from "./useSpFlow";
-
-/** 横に並んだ切り替え */
-export function Seg<T extends string | number>({ label, value, items, onPick }: { label: string; value: T | null; items: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
-  return (
-    <div className="spseg" role="group" aria-label={label}>
-      {items.map(([v, text]) => (
-        <button key={v} type="button" className={`mseg-item${value === v ? " on" : ""}`} aria-pressed={value === v} onClick={() => onPick(v)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 const KINDS: Record<LayoutKind, string> = { ck: "CK", fk: "FK", throwin: "スローイン" };
 const OLD_KINDS: Record<string, string> = { gk: "ゴールキック", pk: "PK" };
@@ -225,102 +213,48 @@ export function DrawPanel({ tool, onTool, onClose }: { tool: "pen" | "shape"; on
 export function ViewPanel({
   flow,
   kick,
-  preset,
-  onPreset,
-  follow,
-  onFollow,
   celebration,
   onCelebration,
-  helpOpen,
-  onHelp,
-  canEdit,
-  wide,
-}: {
+  ...view
+}: Pick<ViewPanelProps, "preset" | "onPreset" | "follow" | "onFollow" | "helpOpen" | "onHelp" | "canEdit" | "wide"> & {
   flow: SpFlow;
   kick: Kick;
-  preset: CameraPresetId;
-  onPreset: (id: CameraPresetId) => void;
-  follow: boolean;
-  onFollow: () => void;
   /** 点が入ったあとのセレブレーション。null = 点が入らない盤面（切り替えを出さない） */
   celebration: boolean | null;
   onCelebration: () => void;
-  helpOpen: boolean;
-  onHelp: () => void;
-  canEdit: boolean;
-  /** PC。速さと見方を、いつも出す */
-  wide: boolean;
 }) {
   const board = useBoard();
-  const st = board.state;
-  const labels = heightLabels(st.setPiece?.kind === "throwin" && kick.step === 0);
-  const height = kick.move ? (
-    <Seg label="高さ" value={kick.height} items={HEIGHTS.map((h) => [h, labels[h]] as const)} onPick={(trajectory) => kick.aim(kick.step, { trajectory }, true)} />
-  ) : (
-    <p className="spnote sprow">{flow.n ? "直すキックを、上の帯から選んでください" : "押した所へのキックが、最初の動きになります"}</p>
-  );
-  const chase = (
-    <button type="button" className={`spicon wide${follow ? " on" : ""}`} aria-pressed={follow} onClick={onFollow}>
-      <IconTarget />
-      <span>ボールを追う</span>
-    </button>
-  );
-  const speed = <Seg label="再生の速さ" value={board.speed} items={[[0.25, "0.25倍"], [0.5, "0.5倍"], [1, "1倍"], [2, "2倍"]] as const} onPick={board.setSpeed} />;
+  const labels = heightLabels(board.state.setPiece?.kind === "throwin" && kick.step === 0);
+  const toggleKick = () => {
+    if (kick.on) return kick.close();
+    kick.open();
+    // 最初のキックは、蹴る人の後ろから
+    if (kick.step === 0) view.onPreset("kicker");
+  };
   return (
-    <>
-      <div className="spcams" role="group" aria-label="視点">
-        {CAMERA_PRESET_ORDER.map((id) => (
-          <button key={id} type="button" className={`mseg-item${preset === id ? " on" : ""}`} aria-pressed={preset === id} onClick={() => onPreset(id)}>
-            {CAMERA_PRESET_LABEL[id]}
-          </button>
-        ))}
-      </div>
-      {kick.on && height}
-      {kick.on && !wide ? null : board.isPlaying && !wide ? (
-        <div className="sprow">
-          {chase}
-          {speed}
-        </div>
-      ) : (
-        <div className="sptools">
-          {chase}
-          <button type="button" className="spicon wide" onClick={() => onPreset("overhead")}>
-            <IconRotate />
-            <span>視点を戻す</span>
-          </button>
-          {canEdit && (
-            <button
-              type="button"
-              className={`spicon wide${kick.on ? " on" : ""}`}
-              aria-pressed={kick.on}
-              onClick={() => {
-                if (kick.on) return kick.close();
-                kick.open();
-                // 最初のキックは、蹴る人の後ろから
-                if (kick.step === 0) onPreset("kicker");
-              }}
-            >
+    <CameraPanel
+      {...view}
+      clock={board}
+      presets={CAMERA_PRESET_ORDER}
+      bare={kick.on}
+      tools={
+        <>
+          {view.canEdit && (
+            <button type="button" className={`spicon wide${kick.on ? " on" : ""}`} aria-pressed={kick.on} onClick={toggleKick}>
               <IconCurvedArrow />
               <span>キック調整</span>
             </button>
           )}
-          {celebration !== null && (
-            <button type="button" className={`spicon wide spcheer${celebration ? " on" : ""}`} aria-pressed={celebration} onClick={onCelebration}>
-              <IconCheer />
-              <span>セレブレーション</span>
-            </button>
-          )}
-          {!wide && (
-            <button type="button" className={`spicon wide${helpOpen ? " on" : ""}`} aria-pressed={helpOpen} onClick={onHelp}>
-              <IconBook />
-              <span>操作方法</span>
-            </button>
-          )}
-        </div>
+          {celebration !== null && <CheerButton on={celebration} onClick={onCelebration} />}
+        </>
+      }
+    >
+      {!kick.on ? null : kick.move ? (
+        <Seg label="高さ" value={kick.height} items={HEIGHTS.map((h) => [h, labels[h]] as const)} onPick={(trajectory) => kick.aim(kick.step, { trajectory }, true)} />
+      ) : (
+        <p className="spnote sprow">{flow.n ? "直すキックを、上の帯から選んでください" : "押した所へのキックが、最初の動きになります"}</p>
       )}
-      {wide && speed}
-      {wide && <Sp3dHelp canEdit={canEdit} />}
-    </>
+    </CameraPanel>
   );
 }
 

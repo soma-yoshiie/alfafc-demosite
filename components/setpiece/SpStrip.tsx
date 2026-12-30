@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type React from "react";
+import type { RefObject } from "react";
 import { useBoard } from "../BoardProvider";
 import { stepDur, stepStartTime } from "@/lib/animation";
 import { sceneName } from "@/lib/spFlow";
@@ -19,37 +20,62 @@ function Undo({ flow }: { flow: SpFlow }) {
   );
 }
 
-/** 3D の帯。場面を押すと、その頭へ飛ぶ（時刻は 2D と共有）。キック調整の間は、直している場面だけを再生する */
-function Strip3D({ flow, kick, canEdit }: { flow: SpFlow; kick: Kick; canEdit: boolean }) {
+interface Strip3DProps {
+  /** いま見えている場面 */
+  at: number;
+  /** 場面の名前。動きがまだ無ければ空 */
+  names: string[];
+  /** 名前の前に、番号を付ける */
+  numbered?: boolean;
+  /** 動きがまだ無いときの 1 行 */
+  none: string;
+  /** キック調整の間（直している場面だけを再生する） */
+  kick?: Kick;
+  /** 場面を押したときに飛ぶ所（盤面の秒）。省くと、その頭 */
+  startOf?: RefObject<((step: number) => number) | null>;
+  children?: React.ReactNode;
+}
+
+/** 3D の帯（セットプレーデザインと戦術ボード）。場面を押すと、その頭へ飛ぶ（時刻は 2D と共有） */
+export function Strip3D({ at, names, numbered = false, none, kick, startOf, children }: Strip3DProps) {
   const board = useBoard();
-  const st = board.state;
-  const { flow: list } = flow.w;
-  const at = kick.step;
+  const { moves } = board.state;
+  const last = names.length - 1;
   /** 「視差効果を減らす」の設定では、動かさずに、終わった形へ飛ぶ */
   const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const jump = (k: number) => {
     board.setActiveStep(k);
+    const start = stepStartTime(moves, k);
+    const from = startOf?.current?.(k) ?? start;
     // 場面の境目は次の場面に数えるので、その手前で止める（最後の場面は、ちょうど終わりまで）
-    if (calm() && !kick.on) board.seek(stepStartTime(st.moves, k) + stepDur(st.moves, k) - (k < list.length - 1 ? 0.001 : 0));
+    if (calm() && !kick) board.seek(start + stepDur(moves, k) - (k < last ? 0.001 : 0));
+    // 頭のままなら、飛び直さない（動きの無い場面は長さが無く、時刻から引くと、隣の場面になる）
+    else if (from > start) board.seek(from);
+  };
+  const toggle = () => {
+    if (kick) kick.toggle();
+    else if (board.isPlaying) board.stopPlay();
+    else if (calm()) jump(last);
+    else board.startPlay();
   };
   return (
     <div className="spstrip">
-      <PlayButton playing={board.isPlaying} disabled={!list.length} onClick={() => (kick.on ? kick.toggle() : calm() && !board.isPlaying ? jump(list.length - 1) : flow.toggle())} />
-      {list.length ? (
-        <Chips at={at} count={list.length}>
-          {list.map((_, i) => (
-            <Chip key={i} on={at === i} num={i + 1} label={sceneName(st, list, i)} onClick={() => jump(i)} />
+      <PlayButton playing={board.isPlaying} disabled={!names.length} onClick={toggle} />
+      {names.length ? (
+        <Chips at={at} count={names.length}>
+          {names.map((name, i) => (
+            <Chip key={i} on={at === i} num={numbered ? i + 1 : undefined} label={name} onClick={() => jump(i)} />
           ))}
         </Chips>
       ) : (
-        <p className="spstripnote">{canEdit ? "動きを描くと、再生できます" : "まだ動きがありません"}</p>
+        <p className="spstripnote">{none}</p>
       )}
-      {canEdit && <Undo flow={flow} />}
+      {children}
     </div>
   );
 }
 
-function PlayButton({ playing, disabled, onClick }: { playing: boolean; disabled: boolean; onClick: () => void }) {
+export function PlayButton({ playing, disabled, onClick }: { playing: boolean; disabled: boolean; onClick: () => void }) {
   return (
     <button type="button" className="spplay" onClick={onClick} disabled={disabled} aria-label={playing ? "一時停止" : "再生"}>
       {playing ? <IconPause /> : <IconPlay />}
@@ -57,7 +83,7 @@ function PlayButton({ playing, disabled, onClick }: { playing: boolean; disabled
   );
 }
 
-function Chip({ on, num, label, onClick }: { on: boolean; num?: number; label: string; onClick: () => void }) {
+export function Chip({ on, num, label, onClick }: { on: boolean; num?: number; label: string; onClick: () => void }) {
   return (
     <button type="button" className={`spchip${on ? " on" : ""}`} aria-current={on ? "true" : undefined} onClick={onClick}>
       {num != null && <i>{num}</i>}
@@ -67,7 +93,7 @@ function Chip({ on, num, label, onClick }: { on: boolean; num?: number; label: s
 }
 
 /** 場面の並び。いまの場面が、いつも見える所に来る */
-function Chips({ at, count, children }: { at: Moment; count: number; children: React.ReactNode }) {
+export function Chips({ at, count, children }: { at: Moment; count: number; children: React.ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const box = row.current;
@@ -99,7 +125,12 @@ export default function SpStrip({ flow, kick, stage, canEdit, placing, onCancelP
   const st = board.state;
   const { w, n, moment, playingAt } = flow;
   const here: Moment = playingAt ?? moment;
-  if (stage === "view3d") return <Strip3D flow={flow} kick={kick} canEdit={canEdit} />;
+  if (stage === "view3d")
+    return (
+      <Strip3D at={kick.step} names={w.flow.map((_, i) => sceneName(st, w.flow, i))} numbered none={canEdit ? "動きを描くと、再生できます" : "まだ動きがありません"} kick={kick.on ? kick : undefined}>
+        {canEdit && <Undo flow={flow} />}
+      </Strip3D>
+    );
 
   if (placing) {
     return (
